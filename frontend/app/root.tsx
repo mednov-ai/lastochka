@@ -39,7 +39,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
     .GET('/api/v1/public/landing', { signal: AbortSignal.timeout(4000) })
     .catch(() => ({ data: undefined, error: true }));
   if (error || !data) throw new Response('Контент временно недоступен', { status: 503 });
-  return { ...data, publicUrl: process.env.PUBLIC_APP_URL ?? 'http://localhost:5173/lastochka/' };
+  return {
+    ...data,
+    phone: data.phone.replaceAll('-', ' '),
+    publicUrl: process.env.PUBLIC_APP_URL ?? 'http://localhost:5173/lastochka/',
+  };
 }
 export function meta({
   loaderData: data,
