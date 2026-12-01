@@ -9,8 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def render(zone: str, offset: int, root_mode: bool = False, vk: bool = False, workers: str | None = None,
-           vk_production: bool = False) -> dict:
+def render(zone: str, offset: int, root_mode: bool = False, vk: bool = False, workers: str | None = None) -> dict:
     env = os.environ.copy()
     origin = "https://lastochka-gym.ru" if zone == "production" else "https://test.lastochka-gym.ru"
     env.update({
@@ -48,11 +47,6 @@ def render(zone: str, offset: int, root_mode: bool = False, vk: bool = False, wo
         if workers is not None:
             env['VK_TEST_WORKERS_ENABLED'] = workers
         args.extend(['-f', str(ROOT / 'compose.vk-test.yaml')])
-    if vk_production:
-        env['VK_PRODUCTION_JAVA_OPTIONS'] = '-XX:MaxRAMPercentage=35.0 -Dhttp.nonProxyHosts=api.vk.com'
-        if workers is not None:
-            env['VK_PRODUCTION_WORKERS_ENABLED'] = workers
-        args.extend(['-f', str(ROOT / 'compose.vk-production.yaml')])
     result = subprocess.run([*args, "config", "--format", "json"], env=env, check=True, text=True, capture_output=True)
     return json.loads(result.stdout)
 
@@ -113,20 +107,6 @@ def main() -> None:
     assert '-Dhttp.nonProxyHosts=api.vk.com' in backend['environment']['JAVA_TOOL_OPTIONS']
     backend['environment']['JAVA_TOOL_OPTIONS'] = root_test['services']['backend']['environment']['JAVA_TOOL_OPTIONS']
     assert vk_test == root_test, 'The VK overlay changed unrelated settings'
-    root_production = render('production', 0, True)
-    vk_production = render('production', 0, True, vk_production=True, workers='true')
-    backend, relay = vk_production['services']['backend'], vk_production['services'].pop('vk-egress')
-    assert backend['environment']['LASTOCHKA_WORKERS_ENABLED'] == 'true'
-    assert render('production', 0, True, vk_production=True)['services']['backend']['environment']['LASTOCHKA_WORKERS_ENABLED'] == 'false'
-    assert not any('VAPID' in name or 'PUSH' in name for name in backend['environment'])
-    assert set(backend['networks']) == {'default'}
-    assert not relay.get('ports')
-    assert relay['networks']['default']['aliases'] == ['api.vk.com']
-    assert set(relay['networks']) == {'default', 'edge'}
-    assert '-Dhttp.nonProxyHosts=api.vk.com' in backend['environment']['JAVA_TOOL_OPTIONS']
-    backend['environment']['LASTOCHKA_WORKERS_ENABLED'] = 'false'
-    backend['environment']['JAVA_TOOL_OPTIONS'] = root_production['services']['backend']['environment']['JAVA_TOOL_OPTIONS']
-    assert vk_production == root_production, 'The production VK overlay changed unrelated settings'
     print("Isolated Compose configuration: passed (no containers started)")
 
 
