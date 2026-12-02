@@ -44,6 +44,22 @@ data class PaymentView(
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val linkAvailable: Boolean = false,
 )
 
+data class PaymentFormIssue(
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val commandKey: UUID,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val environment: String,
+    val paymentId: UUID? = null,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val payment: PaymentInput,
+    val productionConfirmed: Boolean = false,
+)
+
+data class PaymentIssueOptions(val environment: String?)
+data class PaymentResult(
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val environment: String,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val state: String,
+    val purpose: String?,
+    val amountMinor: Long?,
+)
+
 data class PaymentCommand(
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val expectedVersion: Long,
 )

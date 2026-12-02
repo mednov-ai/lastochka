@@ -104,10 +104,10 @@ class AlfaTestPaymentsIntegrationTest {
 
     private fun admin() = accounts.createAdmin("t" + UUID.randomUUID().toString().take(8), "Администратор", "Valid-pass-2026")
     private fun draft(actor: UUID) = payments.save(actor, null, PaymentInput(12345, "Тест", "Родитель", "+79001234567"))
-    private fun credentialVersion(actor: UUID): UUID {
+    private fun credentialVersion(actor: UUID, environment: String = "TEST"): UUID {
         val id = UUID.randomUUID()
-        jdbc.sql("INSERT INTO alfa_credentials_versions(id,ciphertext,created_at,created_by) VALUES(:id,decode('00','hex'),now(),:actor)")
-            .param("id", id).param("actor", actor).update()
+        jdbc.sql("INSERT INTO alfa_credentials_versions(id,ciphertext,created_at,created_by,environment) VALUES(:id,decode('00','hex'),now(),:actor,:env)")
+            .param("id", id).param("actor", actor).param("env", environment).update()
         return id
     }
     private fun insertAttempt(payment: UUID, version: UUID, status: String = "OPEN", bankStatus: String = "REGISTERED", rejected: Boolean = false) {
@@ -209,6 +209,37 @@ class AlfaTestPaymentsIntegrationTest {
         assertEquals(2, bank.registrations.get())
     }
 
+    @Test fun `one form submission survives concurrency restart and bank timeout`() {
+        val actor = admin().id
+        val version = credentialVersion(actor)
+        val bank = FakeBank()
+        fun coordinator() = ru.lastochka.payments.service.PaymentIssueService(
+            payments, attempts, commands, access, service(version, bank),
+            mock(ru.lastochka.payments.service.AlfaProductionPaymentService::class.java), json, transactions)
+        val input = ru.lastochka.payments.dto.PaymentFormIssue(UUID.randomUUID(), "TEST",
+            payment = PaymentInput(12345, "Разовое занятие", "Родитель", "+79001234567"))
+        val first = CompletableFuture.supplyAsync { coordinator().issue(actor, input) }
+        val second = CompletableFuture.supplyAsync { coordinator().issue(actor, input) }
+        assertEquals(first.join().id, second.join().id)
+        assertEquals(first.join().id, coordinator().issue(actor, input).id)
+        assertEquals(1, bank.registrations.get())
+        val token = UUID.fromString(bank.returnUrls.single().substringAfterLast('/'))
+        assertNull(requireNotNull(coordinator().result(token)).amountMinor)
+        val id = first.join().id
+        jdbc.sql("UPDATE alfa_test_attempts SET operation_state='PAID', bank_status='PAID', archived=true WHERE payment_id=:id")
+            .param("id", id).update()
+        assertEquals(12345L, requireNotNull(coordinator().result(token)).amountMinor)
+        assertEquals("Разовое занятие", requireNotNull(coordinator().result(token)).purpose)
+        assertThrows(org.springframework.web.server.ResponseStatusException::class.java) {
+            coordinator().issue(actor, input.copy(environment = "PRODUCTION", productionConfirmed = true))
+        }
+        bank.registrationFails = true
+        val another = input.copy(commandKey = UUID.randomUUID())
+        assertEquals("UNKNOWN", coordinator().issue(actor, another).operationState)
+        assertEquals("UNKNOWN", coordinator().issue(actor, another).operationState)
+        assertEquals(2, bank.registrations.get())
+    }
+
     @Test fun `new payment actions require edit while viewing does not grant mutation`() {
         val id = UUID.randomUUID()
         for (action in listOf("issue", "refresh", "cancel", "archive", "link")) {
@@ -248,7 +279,8 @@ class AlfaTestPaymentsIntegrationTest {
         assertEquals(0, bank.registrations.get())
         assertNull(storage.find(payment.id)!!.operationState)
         service(version, bank).issue(actor, payment.id, payment.version)
-        assertEquals(listOf("https://test.example/lastochka/payments/test/return"), bank.returnUrls)
+        assertTrue(bank.returnUrls.single().startsWith("https://test.example/lastochka/payments/test/return/"))
+        UUID.fromString(bank.returnUrls.single().substringAfterLast('/'))
     }
 
     @Test fun `scheduler does not accept a bank request after disable holds the shared lock`() {
@@ -311,6 +343,73 @@ class AlfaTestPaymentsIntegrationTest {
         repeat(3) { service.poll() }
         assertTrue(archived.id.toString() in bank.statusOrders)
         assertTrue(storage.find(archived.id)!!.archived)
+    }
+
+    @Test fun `production pilot retains original order and reconciles after issuance stops`() {
+        val actor = admin().id
+        val pilot = draft(actor)
+        val other = draft(actor)
+        val version = credentialVersion(actor, "PRODUCTION")
+        val config = mock(AlfaProductionConfigurationService::class.java)
+        val bank = mock(AlfaProductionHttpGateway::class.java)
+        val selection = mock(AlfaGatewaySelection::class.java)
+        val policy = mock(AlfaProductionPolicy::class.java)
+        val creds = AlfaCredentials("fixture", "fixture")
+        val url = "https://bank.example/fixture"
+        `when`(config.activeVersion()).thenReturn(version)
+        `when`(config.credentials(version)).thenReturn(creds)
+        `when`(config.availableForReconciliation()).thenReturn(true)
+        `when`(config.validFormUrl(url)).thenReturn(true)
+        `when`(config.encryptLink(url)).thenReturn(byteArrayOf(1))
+        `when`(policy.productionAllowed()).thenReturn(true)
+        `when`(selection.productionSelected()).thenReturn(true)
+        `when`(bank.currency).thenReturn("643")
+        val registrations = AtomicInteger()
+        doAnswer { registrations.incrementAndGet(); AlfaRegisterResult("pilot-order", url, "0") }
+            .`when`(bank).register(eq(creds) ?: creds, anyString() ?: "", eq(12345L), anyString() ?: "")
+        fun gateway() = ru.lastochka.payments.service.AlfaProductionPaymentService(attempts, storage,
+            config, bank, commands, access, Clock.systemUTC(), transactions, "https://studio.example/payments/return",
+            "https://studio.example", false, selection, policy, false, pilot.id.toString())
+        val service = gateway()
+        assertThrows(org.springframework.web.server.ResponseStatusException::class.java) { service.issue(actor, other.id, other.version) }
+        val requests = List(2) { CompletableFuture.runAsync { gateway().issue(actor, pilot.id, pilot.version) } }
+        requests.forEach { it.join() }
+        assertEquals(1, registrations.get())
+        val order = attempts.findById(pilot.id).get().orderNumber
+        `when`(selection.productionSelected()).thenReturn(false)
+        assertFalse(service.availableForIssue(pilot.id))
+        fun sign(key: ByteArray, number: String) : Map<String, List<String>> {
+            val p = mapOf("orderNumber" to number, "mdOrder" to "pilot-order", "operation" to "deposited", "status" to "1")
+            return (p + ("checksum" to HexFormat.of().formatHex(AlfaCallbackService.checksum(p, key)))).mapValues { listOf(it.value) }
+        }
+        val testKey = ByteArray(32) { 1 }
+        val prodKey = ByteArray(32) { 2 }
+        fun keyFile(name: String, key: ByteArray) = Files.writeString(directory.resolve(name), Base64.getEncoder().encodeToString(key)).toString()
+        val testConfig = mock(AlfaConfigurationService::class.java)
+        `when`(testConfig.activeVersion()).thenReturn(version)
+        val callback = AlfaCallbackService(attempts, testConfig, Clock.systemUTC(), true, keyFile("test", testKey),
+            config, true, keyFile("production", prodKey))
+        fun accept(key: ByteArray, number: String, prod: Boolean) =
+            TransactionTemplate(transactions).execute { callback.accept(sign(key, number), prod) }
+        assertEquals(false, accept(testKey, order, true))
+        assertEquals(false, accept(testKey, order, false))
+        assertEquals(false, accept(prodKey, other.id.toString(), true))
+        repeat(2) { assertEquals(true, accept(prodKey, order, true)) }
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM alfa_test_callback_events WHERE payment_id=:id")
+            .param("id", pilot.id).query(Int::class.java).single())
+        fun due() {
+            jdbc.sql("UPDATE alfa_test_attempts SET next_check_at=now()-interval '1 hour' WHERE payment_id=:id").param("id", pilot.id).update()
+        }
+        `when`(bank.status(creds, "pilot-order", order))
+            .thenThrow(IllegalStateException("offline"))
+            .thenReturn(AlfaStatusResult(order, "pilot-order", 12346, "643", 2, "0"),
+                AlfaStatusResult(order, "pilot-order", 12345, "643", 2, "0"))
+        repeat(2) { due(); gateway().poll(); assertFalse(storage.find(pilot.id)!!.archived) }
+        due()
+        gateway().poll()
+        assertEquals("PAID", storage.find(pilot.id)!!.operationState)
+        assertTrue(storage.find(pilot.id)!!.archived)
+        assertEquals(1, registrations.get())
     }
 
     @Test fun `exported OpenAPI describes callback credential boundary pagination and CSRF`() {

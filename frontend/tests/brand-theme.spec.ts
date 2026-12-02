@@ -163,8 +163,8 @@ test('shared admin routes keep brand colors and readable controls', async ({ pag
   expect(border).toBe('rgb(100, 139, 139)');
   await page.getByRole('button', { name: 'Закрыть панель' }).click();
   await page.goto(base + '/admin/payments');
-  await page.getByRole('button', { name: 'Создать черновик оплаты', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Создать платёжную ссылку' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Создать оплату', exact: true }).click();
+  await expect(page.getByText('Выпуск ссылок для этой оплаты недоступен.')).toBeVisible();
   reports.push(await contrast(page, 'disabled payment action'));
   await page.getByRole('button', { name: 'Закрыть панель' }).click();
   writeFileSync(

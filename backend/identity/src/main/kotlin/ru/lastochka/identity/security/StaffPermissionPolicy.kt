@@ -21,6 +21,8 @@ object StaffPermissionPolicy {
             method == Metadata.Identity.POST && path == WEEKLY -> Metadata.StaffAccess.SCHEDULE_EDIT
             method in setOf(Metadata.Identity.PUT, Metadata.Identity.DELETE) && weeklyItem.matches(path) ->
                 Metadata.StaffAccess.SCHEDULE_EDIT
+            read && path == Metadata.AlfaPayment.ISSUE_OPTIONS -> Metadata.StaffAccess.PAYMENT_EDIT
+            method == Metadata.Identity.POST && path == Metadata.AlfaPayment.FORM_ISSUE -> Metadata.StaffAccess.PAYMENT_EDIT
             read && (path == "$ROOT/payment-requests" || paymentItem.matches(path)) -> Metadata.StaffAccess.PAYMENT_VIEW
             (method == Metadata.Identity.POST && (path == "$ROOT/payment-requests" || paymentIssue.matches(path))) ||
                 (method == Metadata.Identity.PUT && paymentItem.matches(path)) -> Metadata.StaffAccess.PAYMENT_EDIT

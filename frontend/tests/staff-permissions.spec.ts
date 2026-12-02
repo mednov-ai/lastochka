@@ -63,7 +63,8 @@ test('сотрудник видит разрешённые разделы без
   await expect(page.getByRole('link', { name: 'Заявки', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Пользователи', exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'Оплата', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Создать черновик оплаты' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Создать оплату' })).toHaveCount(0);
+  await page.getByText('Ещё', { exact: true }).first().click();
   await page.getByRole('button', { name: 'Просмотреть', exact: true }).click();
   await expect(page.getByText('Проверка оплаты').last()).toBeVisible();
   await expect(page.locator('dialog input')).toHaveCount(0);
@@ -189,14 +190,14 @@ test('отзыв доступа сохраняет незавершённый в
   }
   await page.goto('admin/payments');
   await otherTab.goto('admin/payments');
-  await page.getByRole('button', { name: 'Создать черновик оплаты' }).click();
-  const purpose = page.getByLabel('Назначение', { exact: true });
+  await page.getByRole('button', { name: 'Создать оплату' }).click();
+  const purpose = page.getByLabel('Назначение для плательщика', { exact: true });
   await purpose.fill('Несохранённый ввод');
   permissions = ['PAYMENT_VIEW'];
   await page.evaluate(() => window.dispatchEvent(new Event('lastochka:session-expired')));
   await otherTab.evaluate(() => window.dispatchEvent(new Event('lastochka:session-expired')));
   await expect(page.getByText('Доступ на изменение отозван.', { exact: false })).toBeVisible();
-  await expect(otherTab.getByRole('button', { name: 'Создать черновик оплаты' })).toHaveCount(0);
+  await expect(otherTab.getByRole('button', { name: 'Создать оплату' })).toHaveCount(0);
   await expect(purpose).toHaveValue('Несохранённый ввод');
   await expect(purpose).toBeDisabled();
   await page.getByRole('button', { name: 'Закрыть панель' }).click();
@@ -226,7 +227,7 @@ test('начатая команда завершается один раз пр�
     return route.fulfill({ json: payment });
   });
   await page.goto('admin/payments');
-  await page.getByRole('button', { name: 'Создать черновик оплаты' }).click();
+  await page.getByRole('button', { name: 'Создать оплату' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Сумма в рублях').fill('100');
   await dialog.getByLabel('Назначение').fill('Занятие');

@@ -76,7 +76,7 @@ class AlfaProductionCandidateProbeTest {
         val readiness = mock(AlfaProductionReadiness::class.java)
         val service = AlfaProductionConfigurationService(policy, readiness, repository, versions, mock(AlfaLinkRotationRepository::class.java),
             box, testBox, bank, mock(AlfaTestAttemptQueries::class.java), mock(CommandService::class.java), login,
-            Clock.systemUTC(), transactions, true)
+            Clock.systemUTC(), transactions, true, verifiedVersion = candidate.toString())
         try {
             if (expireSession) assertThrows(ResponseStatusException::class.java) { service.checkCandidate(actor) }
             else service.checkCandidate(actor)

@@ -175,8 +175,8 @@ test('реальный редактор исправляет прошлое за
   ).toBe(snapshot);
   await dialog.getByRole('button', { name: 'Закрыть панель' }).click();
   await page.goto(base + '/admin/payments');
-  await page.getByRole('button', { name: 'Создать черновик оплаты' }).click();
-  const payment = page.getByRole('dialog', { name: 'Черновик оплаты' });
+  await page.getByRole('button', { name: 'Создать оплату' }).click();
+  const payment = page.getByRole('dialog', { name: 'Оплата' });
   const paymentTitle = `Проверочная оплата ${crypto.randomUUID().slice(0, 8)}`;
   await payment.getByLabel('Сумма в рублях').fill('1500');
   await payment.getByLabel('Назначение').fill(paymentTitle);
@@ -185,12 +185,10 @@ test('реальный редактор исправляет прошлое за
   await payment.getByRole('button', { name: 'Сохранить черновик' }).click();
   await expect(page.getByText('Черновик оплаты сохранён.')).toBeVisible();
   await expect(page.getByText(paymentTitle).first()).toBeVisible();
-  await page
-    .locator('article')
-    .filter({ hasText: paymentTitle })
-    .getByRole('button', { name: 'Изменить черновик' })
-    .click();
-  const editedPayment = page.getByRole('dialog', { name: 'Черновик оплаты' });
+  const paymentRow = page.getByRole('row').filter({ hasText: paymentTitle });
+  await paymentRow.locator('summary').click();
+  await paymentRow.getByRole('button', { name: 'Изменить черновик' }).click();
+  const editedPayment = page.getByRole('dialog', { name: 'Оплата' });
   await expect(editedPayment.getByLabel('Сумма в рублях')).toHaveValue('1500.00');
   await editedPayment.getByLabel('Назначение').fill(`Изменено: ${paymentTitle}`);
   await editedPayment.getByRole('button', { name: 'Сохранить черновик' }).click();
@@ -204,12 +202,12 @@ test('реальный редактор исправляет прошлое за
   await expect(card.getByRole('button', { name: 'Открыть заявку' })).toBeFocused();
   await card.getByRole('button', { name: 'Открыть заявку' }).click();
   await page.getByRole('button', { name: 'Подготовить оплату' }).click();
-  const fromEnquiry = page.getByRole('dialog', { name: 'Черновик оплаты' });
+  const fromEnquiry = page.getByRole('dialog', { name: 'Оплата' });
   await expect(fromEnquiry.getByLabel('Имя получателя')).toHaveValue('Тестовый родитель');
   await expect(fromEnquiry.getByLabel('Телефон', { exact: true })).toHaveValue('900 123-45-67');
   await expect(
-    fromEnquiry.getByRole('button', { name: 'Создать платёжную ссылку' }),
-  ).toBeDisabled();
+    fromEnquiry.getByText('Выпуск ссылок для этой оплаты недоступен.'),
+  ).toBeVisible();
   await fromEnquiry.getByLabel('Сумма в рублях').fill('750');
   await fromEnquiry.getByLabel('Назначение').fill('Оплата из заявки');
   await fromEnquiry.getByRole('button', { name: 'Сохранить черновик' }).click();

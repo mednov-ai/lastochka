@@ -2,6 +2,7 @@ package ru.lastochka.payments.service
 
 import java.time.Clock
 import java.time.Duration
+import ru.lastochka.payments.utils.paymentDigest
 import java.util.UUID
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.scheduling.annotation.Scheduled
@@ -45,6 +46,8 @@ class AlfaTestPaymentService(
     private fun attempt(id: UUID) = attempts.findById(id).orElse(null)?.takeIf { it.environment == Metadata.AlfaConnection.TEST_ENVIRONMENT }
     private fun verifiedReturnUrl(): Boolean = AlfaReturnUrl.allowed(returnUrl, publicOrigin)
 
+    fun availableForIssue() = selection.testSelected() && verifiedReturnUrl() && config.activeVersion() != null
+
     fun decorate(value: ru.lastochka.payments.dto.PaymentView): ru.lastochka.payments.dto.PaymentView {
         val ready = runCatching { config.activeVersion() != null }.getOrDefault(false)
         val canIssue = ready && selection.testSelected() && verifiedReturnUrl() && value.operationState == null
@@ -58,37 +61,48 @@ class AlfaTestPaymentService(
     }
 
     fun issue(actor: UUID, id: UUID, expectedVersion: Long): ru.lastochka.payments.dto.PaymentView {
+        val token = UUID.randomUUID()
         val created = tx.execute {
-            commands.lockStudio()
-            access.requirePaymentEdit(actor)
-            val draft = find(id)
-            if (draft.version != expectedVersion) conflict(Metadata.ErrorCodes.VERSION_CONFLICT)
-            val existing = attempt(id)
-            if (existing != null) return@execute false
-            if (!selection.testSelected()) conflict(unavailable)
-            val version = config.activeVersion() ?: conflict(unavailable)
-            if (!verifiedReturnUrl()) conflict(unavailable)
-            attempts.create(id, version, UUID.randomUUID().toString(), draft.version, draft.amountMinor, draft.purpose) == 1
+            if (!reserve(actor, id, expectedVersion)) return@execute false
+            attempts.bindResult(id, paymentDigest(token.toString().toByteArray()))
+            true
         } ?: false
-        if (created) {
-            val current = tx.execute { attempt(id) } ?: conflict(unavailable)
-            try {
-                val response = bank.register(config.credentials(current.configVersion), current.orderNumber, current.amountMinor, returnUrl)
-                // Successful register.do responses may omit errorCode; an explicit error remains ambiguous.
-                val state = if ((response.errorCode == null || response.errorCode == "0") && !response.orderId.isNullOrBlank()) Metadata.AlfaPayment.STATE_OPEN else Metadata.AlfaPayment.STATE_UNKNOWN
-                val safeOrderId = response.orderId?.takeIf { state == Metadata.AlfaPayment.STATE_OPEN }
-                tx.execute {
-                    commands.lockStudio()
-                    val safeLink = if (state == Metadata.AlfaPayment.STATE_OPEN)
-                        response.formUrl?.takeIf(config::validFormUrl)?.let(config::encryptLink) else null
-                    val changed = attempts.registrationResult(id, safeOrderId, safeLink, state, if (state == Metadata.AlfaPayment.STATE_UNKNOWN) Metadata.AlfaPayment.BANK_UNCONFIRMED else null)
-                    if (changed == 0 && safeOrderId != null) attempts.registrationConflict(id, safeOrderId)
-                }
-            } catch (_: Exception) {
-                tx.execute { attempts.registrationResult(id, null, null, Metadata.AlfaPayment.STATE_UNKNOWN, Metadata.AlfaPayment.BANK_UNAVAILABLE) }
-            }
-        }
+        if (created) registerReserved(id, token)
         return decorate(find(id))
+    }
+
+    // Caller owns the transaction; registration starts only after commit.
+    internal fun reserve(actor: UUID, id: UUID, expectedVersion: Long): Boolean {
+        commands.lockStudio()
+        access.requirePaymentEdit(actor)
+        val draft = find(id)
+        if (draft.version != expectedVersion) conflict(Metadata.ErrorCodes.VERSION_CONFLICT)
+        val existing = attempt(id)
+        if (existing != null) return false
+        if (!selection.testSelected()) conflict(unavailable)
+        val version = config.activeVersion() ?: conflict(unavailable)
+        if (!verifiedReturnUrl()) conflict(unavailable)
+        return attempts.create(id, version, UUID.randomUUID().toString(), draft.version, draft.amountMinor, draft.purpose) == 1
+
+    }
+
+    internal fun registerReserved(id: UUID, token: UUID) {
+        val current = tx.execute { attempt(id) } ?: conflict(unavailable)
+        try {
+            val response = bank.register(config.credentials(current.configVersion), current.orderNumber, current.amountMinor, "$returnUrl/$token")
+            // Successful register.do responses may omit errorCode; an explicit error remains ambiguous.
+            val state = if ((response.errorCode == null || response.errorCode == "0") && !response.orderId.isNullOrBlank()) Metadata.AlfaPayment.STATE_OPEN else Metadata.AlfaPayment.STATE_UNKNOWN
+            val safeOrderId = response.orderId?.takeIf { state == Metadata.AlfaPayment.STATE_OPEN }
+            tx.execute {
+                commands.lockStudio()
+                val safeLink = if (state == Metadata.AlfaPayment.STATE_OPEN)
+                    response.formUrl?.takeIf(config::validFormUrl)?.let(config::encryptLink) else null
+                val changed = attempts.registrationResult(id, safeOrderId, safeLink, state, if (state == Metadata.AlfaPayment.STATE_UNKNOWN) Metadata.AlfaPayment.BANK_UNCONFIRMED else null)
+                if (changed == 0 && safeOrderId != null) attempts.registrationConflict(id, safeOrderId)
+            }
+        } catch (_: Exception) {
+            tx.execute { attempts.registrationResult(id, null, null, Metadata.AlfaPayment.STATE_UNKNOWN, Metadata.AlfaPayment.BANK_UNAVAILABLE) }
+        }
     }
 
     fun refresh(actor: UUID, id: UUID, expectedVersion: Long): ru.lastochka.payments.dto.PaymentView {

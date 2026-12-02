@@ -38,10 +38,10 @@ test('Linux images accept a guest form and an administrator prepares a draft ove
   await expect(page.getByRole('dialog')).toContainText('Ожидает настройки бота');
   await page.getByRole('button', { name: 'Подготовить оплату', exact: true }).click();
   await page.getByLabel('Сумма в рублях').fill('321.45');
-  await page.getByLabel('Назначение', { exact: true }).fill('HTTPS ' + info.project.name);
+  await page.getByLabel('Назначение для плательщика', { exact: true }).fill('HTTPS ' + info.project.name);
   await expect(
-    page.getByRole('button', { name: 'Создать платёжную ссылку', exact: true }),
-  ).toBeDisabled();
+    page.getByText('Выпуск ссылок для этой оплаты недоступен.'),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Сохранить черновик', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('link', { name: 'Оплата', exact: true }).click();

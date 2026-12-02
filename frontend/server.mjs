@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import { normalizeBase } from './base-path.mjs';
 import { cpSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -55,6 +56,13 @@ if (base)
       `${base}/${req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''}`,
     ),
   );
+const compressAsset = compression();
+app.get([`${base}/assets/*file`, `${base}/push-worker.js`], (req, res, next) => {
+  if (!/\.(js|css)$/i.test(req.path)) return next();
+  // Conditional responses also vary, even when express.static strips the content type on 304.
+  res.vary('Accept-Encoding');
+  compressAsset(req, res, next);
+});
 const archive = process.env.ASSET_ARCHIVE_DIR;
 if (archive) {
   mkdirSync(join(archive, 'assets'), { recursive: true });

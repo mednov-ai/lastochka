@@ -111,8 +111,8 @@ test('administrator manages schedule, sees enquiries and prepares an honest paym
   await page.getByRole('button', { name: 'Подготовить оплату' }).click();
   await expect(page.getByLabel('Имя получателя')).toHaveValue(parentName);
   await page.getByLabel('Сумма в рублях').fill('123.45');
-  await page.getByLabel('Назначение', { exact: true }).fill('Занятие ' + info.project.name);
-  await expect(page.getByRole('button', { name: 'Создать платёжную ссылку' })).toBeDisabled();
+  await page.getByLabel('Назначение для плательщика', { exact: true }).fill('Занятие ' + info.project.name);
+  await expect(page.getByText('Выпуск ссылок для этой оплаты недоступен.')).toBeVisible();
   await page.getByRole('button', { name: 'Сохранить черновик', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('link', { name: 'Оплата', exact: true }).click();

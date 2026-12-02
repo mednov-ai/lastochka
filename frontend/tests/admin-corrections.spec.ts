@@ -229,10 +229,10 @@ test('пагинация и оплата: размеры, крестик и мо
     path: `../artifacts/admin-corrections/${info.project.name}-users-desktop.png`,
   });
   await page.goto('admin/payments');
-  const trigger = page.getByRole('button', { name: 'Создать черновик оплаты' });
+  const trigger = page.getByRole('button', { name: 'Создать оплату' });
   await trigger.click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: 'Черновик оплаты' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Оплата' })).toBeVisible();
   const close = dialog.getByRole('button', { name: 'Закрыть панель' });
   const before = await close.boundingBox();
   const icon = close.locator('span');
@@ -268,7 +268,7 @@ test('пагинация и оплата: размеры, крестик и мо
   expect(Math.abs(iconBefore!.y - pressedIcon!.y)).toBeLessThanOrEqual(1);
   await page.mouse.move(0, 0);
   await page.mouse.up();
-  await expect(dialog.getByRole('button', { name: 'Создать платёжную ссылку' })).toBeDisabled();
+  await expect(dialog.getByText('Выпуск ссылок для этой оплаты недоступен.')).toBeVisible();
   await page.screenshot({
     path: `../artifacts/admin-corrections/${info.project.name}-payment-desktop.png`,
   });
@@ -446,7 +446,7 @@ test('ошибка сохранения оплаты не стирает вве�
     });
   });
   await page.goto('admin/payments');
-  await page.getByRole('button', { name: 'Создать черновик оплаты' }).click();
+  await page.getByRole('button', { name: 'Создать оплату' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Сумма в рублях').fill('1500');
   await dialog.getByLabel('Назначение').fill('Занятие');
@@ -456,5 +456,5 @@ test('ошибка сохранения оплаты не стирает вве�
   await expect(dialog.locator('form').getByRole('alert')).toBeVisible();
   await expect(dialog.getByLabel('Назначение')).toHaveValue('Занятие');
   await expect(dialog.getByLabel('Телефон', { exact: true })).toHaveValue('900 123-45-67');
-  await expect(dialog.getByRole('button', { name: 'Создать платёжную ссылку' })).toBeDisabled();
+  await expect(dialog.getByText('Выпуск ссылок для этой оплаты недоступен.')).toBeVisible();
 });

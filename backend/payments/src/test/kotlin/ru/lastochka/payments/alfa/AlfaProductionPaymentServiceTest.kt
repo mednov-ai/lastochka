@@ -103,7 +103,7 @@ class AlfaProductionPaymentServiceTest {
         `when`(attempts.createProduction(eq(id) ?: id, eq(version) ?: version, anyString() ?: "",
             eq(1L), eq(100L), eq("Тест") ?: "Тест", eq("643") ?: "643")).thenReturn(1)
         `when`(attempts.registrationResult(id, "fixture-bank-id", encrypted, "OPEN", null)).thenReturn(1)
-        `when`(bank.register(credentials, row.orderNumber, 100, "https://fixture.test/payments/return"))
+        `when`(bank.register(eq(credentials) ?: credentials, eq(row.orderNumber) ?: row.orderNumber, eq(100L), startsWith("https://fixture.test/payments/return/") ?: ""))
             .thenAnswer {
                 // Viewing/selection may change while the bank is processing an already issued order.
                 `when`(selection.productionSelected()).thenReturn(false)
@@ -111,7 +111,7 @@ class AlfaProductionPaymentServiceTest {
             }
         val service = AlfaProductionPaymentService(attempts, payments, config, bank, mock(CommandService::class.java),
             mock(StaffAccessService::class.java), Clock.systemUTC(), transactions, "https://fixture.test/payments/return",
-            "https://fixture.test", false, selection, policy)
+            "https://fixture.test", false, selection, policy, regularIssue = true)
         service.issue(actor, id, 1)
         verify(attempts).registrationResult(id, "fixture-bank-id", encrypted, "OPEN", null)
         assertFalse(selection.productionSelected())
@@ -139,14 +139,14 @@ class AlfaProductionPaymentServiceTest {
         `when`(bank.currency).thenReturn("643")
         `when`(attempts.createProduction(eq(id) ?: id, eq(version) ?: version, anyString() ?: "",
             eq(1L), eq(100L), eq("Тест") ?: "Тест", eq("643") ?: "643")).thenReturn(1)
-        `when`(bank.register(credentials, row.orderNumber, 100, "https://fixture.test/payments/return"))
+        `when`(bank.register(eq(credentials) ?: credentials, eq(row.orderNumber) ?: row.orderNumber, eq(100L), startsWith("https://fixture.test/payments/return/") ?: ""))
             .thenThrow(IllegalStateException("fixture network loss"))
         val service = AlfaProductionPaymentService(attempts, payments, config, bank, mock(CommandService::class.java),
             mock(StaffAccessService::class.java), Clock.systemUTC(), transactions, "https://fixture.test/payments/return",
-            "https://fixture.test", false, selection, policy)
+            "https://fixture.test", false, selection, policy, regularIssue = true)
         service.issue(actor, id, 1)
         service.issue(actor, id, 1)
-        verify(bank, times(1)).register(credentials, row.orderNumber, 100, "https://fixture.test/payments/return")
+        verify(bank, times(1)).register(eq(credentials) ?: credentials, eq(row.orderNumber) ?: row.orderNumber, eq(100L), startsWith("https://fixture.test/payments/return/") ?: "")
         verify(attempts).registrationResult(id, null, null, "UNKNOWN", "BANK_UNAVAILABLE")
     }
 

@@ -46,6 +46,7 @@ class AlfaProductionConfigurationService(
     transactions: PlatformTransactionManager,
     @Value(Metadata.AlfaConnection.PRODUCTION_PROBE_CONFIRMED) private val probeConfirmed: Boolean,
     @Value(Metadata.AlfaConnection.PRODUCTION_FORM_HOSTS) private val formHosts: String = "",
+    @Value(Metadata.AlfaConnection.VERIFIED_VERSION) private val verifiedVersion: String = "",
 ) {
     private val tx = TransactionTemplate(transactions)
     private val unavailable = Metadata.Concept.PAYMENT_PROVIDER_NOT_CONFIGURED
@@ -67,7 +68,9 @@ class AlfaProductionConfigurationService(
         if (!policy.productionAllowed())
             return AlfaProductionConfigView(false, false, false, false, false, setOf(AlfaProductionObstacle.FORBIDDEN), null)
         val current = state()
-        val obstacles = readiness.obstacles()
+        val obstacles = readiness.obstacles().toMutableSet()
+        if (current.activeVersion != null && current.activeVersion.toString() != verifiedVersion)
+            obstacles.add(AlfaProductionObstacle.PROBE_UNCONFIRMED)
         val configured = current.activeVersion != null
         return AlfaProductionConfigView(true, configured, current.enabled, current.candidateVersion != null,
             configured && current.enabled && current.currentKeyId == box.activeKeyId() && obstacles.isEmpty(), obstacles, current.updatedAt)
@@ -129,6 +132,7 @@ class AlfaProductionConfigurationService(
             requireAdminAfterLock(actor)
             val current = state()
             val version = current.candidateVersion ?: return@execute null
+            if (version.toString() != verifiedVersion) return@execute null
             requireKey(current.currentKeyId)
             val number = UUID.randomUUID().toString().replace("-", "")
             if (attempts.findByOrderNumber(number) != null) conflict(unavailable)
@@ -181,7 +185,7 @@ class AlfaProductionConfigurationService(
     fun activeVersion(): UUID? {
         if (!policy.productionAllowed() || readiness.obstacles().isNotEmpty()) return null
         val current = state()
-        return if (current.enabled && current.currentKeyId == box.activeKeyId()) current.activeVersion else null
+        return current.activeVersion?.takeIf { current.enabled && current.currentKeyId == box.activeKeyId() && it.toString() == verifiedVersion }
     }
 
     @Transactional

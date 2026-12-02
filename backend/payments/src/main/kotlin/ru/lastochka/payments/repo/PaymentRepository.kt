@@ -14,6 +14,23 @@ import ru.lastochka.payments.entity.PaymentEntity
 import ru.lastochka.payments.entity.AlfaTestAttemptEntity
 
 interface AlfaTestAttemptQueries : JpaRepository<AlfaTestAttemptEntity, UUID> {
+    @Modifying
+    @Query(value = "UPDATE alfa_test_attempts SET result_token_hash=:hash WHERE payment_id=:id AND result_token_hash IS NULL", nativeQuery = true)
+    fun bindResult(id: UUID, hash: String): Int
+
+    @Query(value = "SELECT * FROM alfa_test_attempts WHERE result_token_hash=:hash", nativeQuery = true)
+    fun findResult(hash: String): AlfaTestAttemptEntity?
+
+    @Modifying
+    @Query(value = "INSERT INTO payment_issue_commands(command_key,actor_id,input_hash,payment_id) VALUES(:key,:actor,:hash,:id)", nativeQuery = true)
+    fun recordIssue(key: UUID, actor: UUID, hash: String, id: UUID): Int
+
+    @Query(value = "SELECT payment_id FROM payment_issue_commands WHERE command_key=:key AND actor_id=:actor AND input_hash=:hash", nativeQuery = true)
+    fun replayIssue(key: UUID, actor: UUID, hash: String): UUID?
+
+    @Query(value = "SELECT EXISTS(SELECT 1 FROM payment_issue_commands WHERE command_key=:key)", nativeQuery = true)
+    fun hasIssue(key: UUID): Boolean
+
     fun findByOrderNumber(orderNumber: String): AlfaTestAttemptEntity?
 
     @Modifying

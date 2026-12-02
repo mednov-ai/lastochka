@@ -142,8 +142,14 @@ class OpenApiConfiguration {
                         when {
                             path == Metadata.Routes.API_V1_AUTH + Metadata.Routes.PASSWORD_CONFIRMATION ->
                                 "Только полная действующая сессия. GET показывает свежесть подтверждения; POST проверяет постоянный пароль текущего пользователя с CSRF и ограничением частоты. Подтверждение действует пять минут, пароль не возвращается."
-                            path == Metadata.AlfaPayment.CALLBACK ->
-                                "Только согласованное TEST-уведомление банка с проверяемой HMAC-SHA256 подписью. Cookie-сессия и CSRF не используются; неподключённые, неподписанные или неверные уведомления отклоняются. Уведомление ставит сверку в очередь и не подтверждает оплату. Дополнительные поля допускаются в пределах лимитов и участвуют в подписи; повторные имена параметров отклоняются."
+                            path in setOf(Metadata.AlfaPayment.CALLBACK, Metadata.AlfaPayment.PRODUCTION_CALLBACK) ->
+                                "Только согласованное уведомление соответствующего магазина банка с проверяемой HMAC-SHA256 подписью. Cookie-сессия и CSRF не используются; неподключённые, неподписанные или неверные уведомления отклоняются. Уведомление ставит сверку в очередь и не подтверждает оплату. Дополнительные поля допускаются в пределах лимитов и участвуют в подписи; повторные имена параметров отклоняются."
+                            path == Metadata.AlfaPayment.FORM_ISSUE ->
+                                "PAYMENT_EDIT и CSRF. Повтор с тем же ключом и данными возвращает исходную оплату. Изменение данных, версии или среды блокирует выпуск (409). При неопределённом исходе проверяется исходный заказ."
+                            path == Metadata.AlfaPayment.ISSUE_OPTIONS ->
+                                "Доступная среда выпуска для редактора оплат. При выпуске из черновика передаётся его идентификатор."
+                            path == Metadata.AlfaPayment.PUBLIC_RESULT ->
+                                "Публичный результат одной попытки по токену возврата. Назначение и сумма доступны после подтверждения оплаты."
                             path == Metadata.Vk.CALLBACK || path == Metadata.Vk.MANAGED_CALLBACK ->
                                 "События ВКонтакте. Сервер сверяет сообщество и секрет сообщения. Cookie-сессия и CSRF не используются."
                             path == Metadata.Concept.ADMIN_PAYMENTS && method == io.swagger.v3.oas.models.PathItem.HttpMethod.GET ->
@@ -164,10 +170,13 @@ class OpenApiConfiguration {
                             else ->
                                 "Публичная операция. Изменения требуют CSRF из /api/v1/auth/csrf."
                         }
-                    if (path == Metadata.AlfaPayment.CALLBACK) {
+                    if (path == Metadata.AlfaPayment.PUBLIC_RESULT) {
+                        operation.responses["404"] = ApiResponse().description("Неизвестный или недействительный токен; без тела ответа")
+                    }
+                    if (path in setOf(Metadata.AlfaPayment.CALLBACK, Metadata.AlfaPayment.PRODUCTION_CALLBACK)) {
                         operation.parameters = listOf(
                             QueryParameter().name("checksum").required(true).description("HMAC-SHA256 в шестнадцатеричном виде по согласованной схеме").schema(StringSchema().pattern(Metadata.AlfaPayment.CHECKSUM_PATTERN)),
-                            QueryParameter().name("orderNumber").required(true).description("Номер сохранённого TEST-заказа").schema(StringSchema()),
+                            QueryParameter().name("orderNumber").required(true).description("Номер заказа в исходном магазине").schema(StringSchema()),
                             QueryParameter().name("mdOrder").required(true).description("Идентификатор заказа в банке").schema(StringSchema()),
                             QueryParameter().name("operation").required(true).description("Тип банковского события; сам по себе не подтверждает оплату").schema(StringSchema()),
                             QueryParameter().name("status").required(true).description("Результат операции: 0 или 1").schema(StringSchema()._enum(listOf("0", "1"))),

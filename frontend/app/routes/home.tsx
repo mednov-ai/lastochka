@@ -7,6 +7,7 @@ import { WeeklyPoster } from '../ui/weekly-schedule';
 import type { WeeklySchedule } from '../ui/weekly-interval';
 import type { loader as rootLoader } from '../root';
 import type { components } from '../api/schema';
+import { SectionLink } from '../ui/section-link';
 import { BookingLink } from '../ui/booking-link';
 import { useLandingMotion } from '../ui/landing-motion';
 import { AgeFigures } from '../ui/age-figures';
@@ -89,9 +90,9 @@ function Scene({ block: b, phone, email }: { block: Block; phone: string; email?
             <BookingLink className="button">
               Хочу на первое занятие <span aria-hidden="true">↗</span>
             </BookingLink>
-            <a className="landing-inline-link" href="#schedule">
+            <SectionLink className="landing-inline-link" to="/#schedule">
               Посмотреть расписание
-            </a>
+            </SectionLink>
           </div>
           <p className="landing-hero-note">В своём темпе. С поддержкой тренера.</p>
         </div>

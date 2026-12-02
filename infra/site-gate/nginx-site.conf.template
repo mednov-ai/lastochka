@@ -66,7 +66,30 @@ server {
         proxy_set_header Host $host;
         proxy_set_header Cookie $http_cookie;
     }
+    # A bank has no browser session. Each handler verifies its own merchant signature.
+    location ~ ^/api/v1/public/alfa-(test|production)/callback$ {
+        access_log off;
+        error_log /dev/null crit;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass http://127.0.0.1:__APP_PORT__;
+    }
     location @access_required { return 302 /__gate/; }
+    location ~ ^/(?:lastochka/)?(?:payments/(?:test/)?return|api/v1/public/payments/result)(?:/|$) {
+        error_log /dev/null crit;
+        auth_request /_lastochka_gate_auth;
+        error_page 401 = @access_required;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_hide_header Referrer-Policy;
+        add_header Referrer-Policy no-referrer always;
+        add_header X-Content-Type-Options nosniff always;
+        proxy_pass http://127.0.0.1:__APP_PORT__;
+    }
     location / {
         auth_request /_lastochka_gate_auth;
         error_page 401 = @access_required;

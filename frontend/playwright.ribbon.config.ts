@@ -3,7 +3,7 @@ import { defineConfig } from '@playwright/test';
 // Production bundle against synthetic data; run `APP_BASE_PATH=/ npm run build` first.
 export default defineConfig({
   testDir: 'tests',
-  testMatch: ['landing-ribbon.spec.ts'],
+  testMatch: ['landing-ribbon.spec.ts', 'schedule-hero-touch.spec.ts'],
   workers: 1,
   timeout: 90_000,
   use: { baseURL: 'http://127.0.0.1:48893/', locale: 'ru-RU', trace: 'retain-on-failure' },

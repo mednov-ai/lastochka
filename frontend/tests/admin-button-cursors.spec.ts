@@ -80,10 +80,8 @@ for (const viewport of [
     await expect(check).toBeEnabled();
     await expect(page.getByText('Выполняем действие с настройками подключения…')).toHaveCount(0);
     await page.goto('admin/payments');
-    await page.getByRole('button', { name: 'Создать черновик оплаты' }).click();
-    const link = page.getByRole('dialog').getByRole('button', { name: 'Создать платёжную ссылку' });
-    await expect(link).toBeDisabled();
-    await expect(link).toHaveCSS('cursor', 'default');
+    await page.getByRole('button', { name: 'Создать оплату' }).click();
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Сохранить черновик' })).toHaveCSS('cursor', 'pointer');
     await page.goto('admin/users');
     const back = page
       .getByRole('navigation', { name: 'Страницы пользователей' })

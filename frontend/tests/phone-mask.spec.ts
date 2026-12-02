@@ -212,13 +212,13 @@ test('payment draft uses same mask and preserves canonical payload on errors', a
   );
   const page = await context.newPage();
   await page.goto(base + '/admin/payments');
-  await page.getByRole('button', { name: 'Создать черновик оплаты', exact: true }).click();
+  await page.getByRole('button', { name: 'Создать оплату', exact: true }).click();
   const field = page.getByLabel('Телефон', { exact: true });
   await expect(page.locator('.phone-control')).toHaveAttribute('data-enhanced', 'true');
   await field.fill('+79001234567');
   await expect(field).toHaveValue('900 123-45-67');
   await page.getByLabel('Сумма в рублях').fill('123.45');
-  await page.getByLabel('Назначение', { exact: true }).fill('Проверка маски');
+  await page.getByLabel('Назначение для плательщика', { exact: true }).fill('Проверка маски');
   await page.getByLabel('Имя получателя').fill('Проверка');
   let sent = '';
   await page.route('**/api/v1/admin/payment-requests', async (route) => {

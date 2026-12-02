@@ -1,3 +1,4 @@
+import { CopyField } from './copy-field';
 import { useEffect, useRef, useState } from 'react';
 import { api, csrf, message } from '../api/client';
 import type { components } from '../api/schema';
@@ -41,6 +42,7 @@ function status(payment: Payment): string {
 }
 
 export function PaymentTables({
+  archiveUpdate,
   active,
   archived,
   activePage,
@@ -57,6 +59,7 @@ export function PaymentTables({
 }: {
   active: Payment[];
   archived: Payment[];
+  archiveUpdate: number;
   activePage: number;
   archivedPage: number;
   activeTotal: number;
@@ -74,6 +77,14 @@ export function PaymentTables({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [movedToArchive, setMovedToArchive] = useState(false);
+  const lastArchiveUpdate = useRef(archiveUpdate);
+  useEffect(() => {
+    if (lastArchiveUpdate.current !== archiveUpdate) {
+      setNotice('Оплата подтверждена и перенесена в архив.');
+      setMovedToArchive(true);
+      lastArchiveUpdate.current = archiveUpdate;
+    }
+  }, [archiveUpdate]);
   const [selectedTab, setSelectedTab] = useState<'active' | 'archived'>('active');
   const activeTab = useRef<HTMLButtonElement>(null);
   const archivedTab = useRef<HTMLButtonElement>(null);
@@ -90,6 +101,7 @@ export function PaymentTables({
   }, [canEdit, accountId]);
   useEffect(() => () => { permission.current.version += 1; }, []);
 
+  const issueKeys = useRef(new Map<string, string>());
   async function run(payment: Payment, operation: Operation, trigger?: HTMLElement) {
     if (
       operation === 'issue' &&
@@ -112,7 +124,7 @@ export function PaymentTables({
     )
       return;
     const permissionVersion = permission.current.version;
-    if (operation === 'link') linkTrigger.current = trigger ?? null;
+    if (operation === 'link' || operation === 'issue') linkTrigger.current = trigger ?? null;
     setBusyPaymentId(payment.id);
     onActionStart();
     setError('');
@@ -135,9 +147,16 @@ export function PaymentTables({
         setLinkEnvironment(payment.gatewayEnvironment === 'PRODUCTION' ? 'PRODUCTION' : 'TEST');
         return;
       }
+      const issueKey = payment.id + ':' + payment.version + ':' + payment.availableGatewayEnvironment;
+      if (operation === 'issue' && !issueKeys.current.has(issueKey)) issueKeys.current.set(issueKey, crypto.randomUUID());
       const result =
         operation === 'issue'
-          ? await api.POST('/api/v1/admin/payment-requests/{id}/issue', { params, headers, body })
+          ? await api.POST('/api/v1/admin/payment-requests/issue', { params: { header: { 'X-Lastochka-Payment-Contract': '2' } }, headers, body: {
+              commandKey: issueKeys.current.get(issueKey)!, paymentId: payment.id,
+              environment: payment.availableGatewayEnvironment!, productionConfirmed: payment.availableGatewayEnvironment === 'PRODUCTION',
+              payment: { amountMinor: payment.amountMinor, purpose: payment.purpose, recipientName: payment.recipientName,
+                phone: payment.phone, enquiryId: payment.enquiryId, expectedVersion: payment.version },
+            } })
           : operation === 'refresh'
             ? await api.POST('/api/v1/admin/payment-requests/{id}/refresh', {
                 params,
@@ -156,6 +175,15 @@ export function PaymentTables({
                   body,
                 });
       if (result.error) throw result.error;
+      if (operation === 'issue' && result.data.linkAvailable && permission.current.version === permissionVersion) {
+        const shown = await api.POST('/api/v1/admin/payment-requests/{id}/link', { params, headers });
+        if (shown.error) throw shown.error;
+        if (permission.current.canEdit && permission.current.version === permissionVersion) {
+          setLinkPermissionVersion(permissionVersion);
+          setLink(shown.data.url);
+          setLinkEnvironment(result.data.gatewayEnvironment === 'PRODUCTION' ? 'PRODUCTION' : 'TEST');
+        }
+      }
       await onChanged();
       const moved = !payment.archived && (operation === 'archive' || result.data.archived);
       setMovedToArchive(!!moved);
@@ -194,7 +222,8 @@ export function PaymentTables({
                   <tr key={payment.id}>
                     <th scope="row">
                       {payment.purpose}
-                      {payment.snapshotPurpose != null && payment.snapshotPurpose !== payment.purpose ? (
+                      {payment.snapshotPurpose != null &&
+                      payment.snapshotPurpose !== payment.purpose ? (
                         <small>В заказе: {payment.snapshotPurpose}</small>
                       ) : null}
                     </th>
@@ -204,7 +233,8 @@ export function PaymentTables({
                         style: 'currency',
                         currency: 'RUB',
                       })}
-                      {payment.snapshotAmountMinor != null && payment.snapshotAmountMinor !== payment.amountMinor ? (
+                      {payment.snapshotAmountMinor != null &&
+                      payment.snapshotAmountMinor !== payment.amountMinor ? (
                         <small>
                           В заказе:{' '}
                           {(payment.snapshotAmountMinor / 100).toLocaleString('ru-RU', {
@@ -239,21 +269,16 @@ export function PaymentTables({
                         {busyPaymentId === payment.id ? (
                           <p role="status">Выполняем действие с оплатой…</p>
                         ) : null}
-                        <button
-                          type="button"
-                          className="button light"
-                          onClick={() => onOpen(payment, isArchived)}
-                        >
-                          {canEdit && !isArchived ? 'Изменить черновик' : 'Просмотреть'}
-                        </button>
-                        {canEdit && !isArchived && payment.paymentLinkIssuanceAvailable &&
+                        {canEdit &&
+                        !isArchived &&
+                        payment.paymentLinkIssuanceAvailable &&
                         (payment.availableGatewayEnvironment === 'TEST' ||
                           payment.availableGatewayEnvironment === 'PRODUCTION') ? (
                           <button
                             type="button"
                             className="button light"
                             disabled={busy}
-                            onClick={() => void run(payment, 'issue')}
+                            onClick={(event) => void run(payment, 'issue', event.currentTarget)}
                           >
                             {payment.availableGatewayEnvironment === 'PRODUCTION'
                               ? 'Создать ссылку на оплату'
@@ -283,45 +308,61 @@ export function PaymentTables({
                               : 'Показать тестовую ссылку'}
                           </button>
                         ) : null}
-                        {canEdit &&
-                        payment.canRefresh &&
-                        (payment.gatewayEnvironment === 'TEST' ||
-                          payment.gatewayEnvironment === 'PRODUCTION') ? (
-                          <button
-                            type="button"
-                            className="button light"
-                            disabled={busy}
-                            onClick={() => void run(payment, 'refresh')}
-                          >
-                            Проверить состояние
-                          </button>
-                        ) : null}
-                        {canEdit &&
-                        payment.canCancel &&
-                        (payment.gatewayEnvironment === 'TEST' ||
-                          payment.gatewayEnvironment === 'PRODUCTION') ? (
-                          <button
-                            type="button"
-                            className="button light"
-                            disabled={busy}
-                            onClick={() => void run(payment, 'cancel')}
-                          >
-                            Отменить платёж
-                          </button>
-                        ) : null}
-                        {canEdit &&
-                        payment.canArchive &&
-                        (payment.gatewayEnvironment === 'TEST' ||
-                          payment.gatewayEnvironment === 'PRODUCTION') ? (
-                          <button
-                            type="button"
-                            className="button light"
-                            disabled={busy}
-                            onClick={() => void run(payment, 'archive')}
-                          >
-                            В архив
-                          </button>
-                        ) : null}
+                        <details className="payment-more">
+                          <summary>Ещё</summary>
+                          <div className="payment-more-actions">
+                            <button
+                              type="button"
+                              className="button light"
+                              onClick={() =>
+                                onOpen(payment, isArchived || !!payment.operationState)
+                              }
+                            >
+                              {canEdit && !isArchived && !payment.operationState
+                                ? 'Изменить черновик'
+                                : 'Просмотреть'}
+                            </button>
+                            {canEdit &&
+                            payment.canRefresh &&
+                            (payment.gatewayEnvironment === 'TEST' ||
+                              payment.gatewayEnvironment === 'PRODUCTION') ? (
+                              <button
+                                type="button"
+                                className="button light"
+                                disabled={busy}
+                                onClick={() => void run(payment, 'refresh')}
+                              >
+                                Проверить состояние
+                              </button>
+                            ) : null}
+                            {canEdit &&
+                            payment.canCancel &&
+                            (payment.gatewayEnvironment === 'TEST' ||
+                              payment.gatewayEnvironment === 'PRODUCTION') ? (
+                              <button
+                                type="button"
+                                className="button light"
+                                disabled={busy}
+                                onClick={() => void run(payment, 'cancel')}
+                              >
+                                Отменить платёж
+                              </button>
+                            ) : null}
+                            {canEdit &&
+                            payment.canArchive &&
+                            (payment.gatewayEnvironment === 'TEST' ||
+                              payment.gatewayEnvironment === 'PRODUCTION') ? (
+                              <button
+                                type="button"
+                                className="button light"
+                                disabled={busy}
+                                onClick={() => void run(payment, 'archive')}
+                              >
+                                В архив
+                              </button>
+                            ) : null}
+                          </div>
+                        </details>
                       </div>
                     </td>
                   </tr>
@@ -385,8 +426,6 @@ function PaymentLinkDialog({ link, environment, trigger, fallback, onClose }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  const [feedback, setFeedback] = useState('');
-  const [failed, setFailed] = useState(false);
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
@@ -398,16 +437,6 @@ function PaymentLinkDialog({ link, environment, trigger, fallback, onClose }: {
       target?.focus({ preventScroll: true });
     };
   }, [trigger, fallback]);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(link);
-      setFailed(false);
-      setFeedback('Ссылка скопирована.');
-    } catch {
-      setFailed(true);
-      setFeedback('Не удалось скопировать ссылку. Выделите и скопируйте её вручную.');
-    }
-  }
   const title = environment === 'PRODUCTION' ? 'Ссылка для реальной оплаты' : 'Тестовая ссылка';
   return (
     <dialog ref={dialog} className="payment-link-dialog" aria-labelledby="payment-link-heading" onCancel={(event) => { event.preventDefault(); close.current(); }}>
@@ -416,10 +445,7 @@ function PaymentLinkDialog({ link, environment, trigger, fallback, onClose }: {
         <button type="button" className="payment-link-close" aria-label="Закрыть окно ссылки" onClick={onClose}>×</button>
       </header>
       <p>{environment === 'TEST' ? 'Не отправляйте тестовую ссылку для реальной оплаты.' : 'По этой ссылке можно совершить реальную оплату.'}</p>
-      <label htmlFor="payment-link-value">{title}</label>
-      <textarea id="payment-link-value" readOnly value={link} spellCheck={false} />
-      {feedback ? <p className={failed ? 'field-error' : 'payment-feedback'} role={failed ? 'alert' : 'status'}>{feedback}</p> : null}
-      <div className="payment-link-actions"><button type="button" className="button" onClick={() => void copy()}>Скопировать</button><button type="button" className="button light" onClick={onClose}>Закрыть</button></div>
+      <CopyField label={title} action="Скопировать ссылку" copied="Ссылка скопирована." value={link} />
     </dialog>
   );
 }

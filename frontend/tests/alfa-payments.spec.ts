@@ -118,6 +118,11 @@ async function fixture(
       const items = category === 'ARCHIVED' ? archived : active;
       const pageNumber = Number(url.searchParams.get('page') ?? 0);
       body = { items: items.slice(pageNumber * 20, pageNumber * 20 + 20), total: items.length };
+    } else if (path === '/admin/payment-requests/issue-options') {
+      body = { environment: production ? 'PRODUCTION' : 'TEST' };
+    } else if (path === '/admin/payment-requests/issue') {
+      commands.push('issue');
+      body = active[0];
     } else if (path.startsWith('/admin/payment-requests/')) {
       const [id, operation] = path.slice('/admin/payment-requests/'.length).split('/');
       commands.push(operation);
@@ -161,6 +166,7 @@ test('две независимые таблицы, состояние и дос
   await expect(active.getByText(/В заказе:\s*100,00/)).toBeVisible();
   const equalSnapshot = active.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Занятие 4', exact: true }) });
   await expect(equalSnapshot.getByText(/В заказе:/)).toHaveCount(0);
+  await active.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Занятие 2', exact: true }) }).locator('summary').click();
   await active
     .getByRole('row')
     .filter({ has: page.getByRole('rowheader', { name: 'Занятие 2', exact: true }) })
@@ -203,6 +209,7 @@ test('тестовая ссылка и отмена доступны тольк�
   await page.keyboard.press('Escape');
   await expect(row.getByRole('button', { name: 'Показать тестовую ссылку' })).toBeFocused();
   await expect(page.getByRole('textbox', { name: 'Тестовая ссылка' })).toHaveCount(0);
+  await row.locator('summary').click();
   await row.getByRole('button', { name: 'Отменить платёж' }).click();
   await expect.poll(() => commands.includes('cancel')).toBe(true);
   await page.getByRole('button', { name: 'Открыть архив' }).click();
@@ -255,7 +262,9 @@ test('архивирование последней записи возвращ�
   await page.waitForLoadState('networkidle');
   const active = page.getByRole('region', { name: 'Активные оплаты' });
   await active.getByRole('button', { name: 'Далее' }).click();
-  await active.getByRole('row').filter({ hasText: 'Занятие 21' }).getByRole('button', { name: 'В архив' }).click();
+  const lastRow = active.getByRole('row').filter({ hasText: 'Занятие 21' });
+  await lastRow.locator('summary').click();
+  await lastRow.getByRole('button', { name: 'В архив' }).click();
   await expect(page.getByText('Запись перенесена в архив.')).toBeVisible();
   await expect(active.getByText('Занятие 1', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Открыть архив' }).click();
@@ -298,6 +307,7 @@ test('ошибка банковской команды сохраняется п
   await page.goto('admin/payments');
   await page.waitForLoadState('networkidle');
   const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Занятие 1', exact: true }) });
+  await row.locator('summary').click();
   await row.getByRole('button', { name: 'Проверить состояние' }).click();
   await expect(page.locator('[data-page-error="true"]')).toContainText('Банк временно недоступен.');
   await page.getByRole('tab', { name: /Архивные/ }).click();
@@ -314,7 +324,7 @@ test('при ошибке копирования ссылка остаётся �
   await page.getByRole('button', { name: 'Показать тестовую ссылку' }).click();
   const dialog = page.getByRole('dialog', { name: 'Тестовая ссылка' });
   await dialog.getByRole('button', { name: 'Скопировать' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('Выделите и скопируйте её вручную');
+  await expect(dialog.getByRole('status')).toContainText('Скопируйте его вручную');
   await expect(dialog.getByRole('textbox', { name: 'Тестовая ссылка' })).toHaveValue('https://example.test/test-payment');
 });
 
@@ -446,4 +456,136 @@ test('неизвестная среда не выдаётся за тестов�
   await expect(row.getByRole('button', { name: /создать.*ссылку/i })).toHaveCount(0);
   await expect(row.getByRole('button', { name: /показать.*ссылку/i })).toHaveCount(0);
   expect(commands).toEqual([]);
+});
+
+test('выпуск из формы сразу открывает копирование без сохранения черновика', async ({ page }) => {
+  const commands = await fixture(page);
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: async () => {} },
+  }));
+  await page.goto('admin/payments');
+  await page.getByRole('button', {name: 'Создать оплату'}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Сумма в рублях').fill('123');
+  await dialog.getByLabel('Назначение для плательщика').fill('Занятие по гимнастике');
+  await dialog.getByLabel('Имя получателя').fill('Родитель');
+  await dialog.locator('[name="phoneNational"]').pressSequentially('9001234567');
+  await dialog.getByRole('button', {name: 'Создать тестовую ссылку'}).click();
+  await expect(dialog.getByRole('textbox', {name:'Тестовая ссылка'})).toHaveValue('https://example.test/test-payment');
+  await dialog.getByRole('button', {name:'Скопировать ссылку'}).click();
+  await expect(dialog.getByRole('status')).toContainText('Ссылка скопирована');
+  expect(commands.filter(x => x === 'issue')).toHaveLength(1);
+});
+
+test('при возврате фокуса оплаченная строка попадает в архив и диалог остаётся открыт', async ({ page }) => {
+  const commands = await fixture(page);
+  let paid = false;
+  await page.route('**/api/v1/admin/payment-requests?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const archived = params.get('category') === 'ARCHIVED';
+    const items = archived === paid ? [payment(1, paid)] : [];
+    return route.fulfill({json:{total:items.length, items}});
+  });
+  await page.goto('admin/payments');
+  await page.getByRole('button', {name:'Показать тестовую ссылку'}).click();
+  const dialog = page.getByRole('dialog', {name:'Тестовая ссылка'});
+  await expect(dialog).toBeVisible();
+  paid = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('tab', {name:/Активные/})).toContainText('0');
+  await expect(page.getByRole('tab', {name:/Архивные/})).toContainText('1');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', {name:/Архивные/}).click();
+  await expect(page.getByRole('rowheader', {name:'Занятие 1'})).toBeVisible();
+  expect(commands).not.toContain('refresh');
+});
+
+for (const width of [1440, 375, 320]) {
+  test('действия и форма помещаются на ширине ' + width, async ({ page, browserName }) => {
+    await fixture(page);
+    await page.route('**/api/v1/admin/payment-requests?*', route => {
+      const show = new URL(route.request().url()).searchParams.get('category') === 'ACTIVE';
+      const item = {...payment(1), paymentLinkIssuanceAvailable:false, purpose: 'Индивидуальное занятие по оздоровительной гимнастике для начинающих', recipientName: 'Родитель занимающегося'};
+      return route.fulfill({json:{items: show ? [item] : [], total: show ? 1 : 0}});
+    });
+    await page.setViewportSize({width, height: width === 1440 ? 900 : width === 320 ? 480 : 740});
+    await page.goto('admin/payments');
+    const row = page.getByRole('row').filter({has:page.getByRole('rowheader')});
+    const more = row.locator('summary');
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(more).toBeFocused();
+    await expect(row.getByRole('button', {name:'Проверить состояние'})).toBeVisible();
+    const assertLayout = async () => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      const rects = await row.locator('button:visible, summary:visible').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+      for (let i = 0; i < rects.length; i++) for (const b of rects.slice(i + 1)) {
+        const a = rects[i];
+        expect(Math.min(a.right, b.right) <= Math.max(a.left, b.left) + 1 || Math.min(a.bottom, b.bottom) <= Math.max(a.top, b.top) + 1).toBe(true);
+      }
+    };
+    await assertLayout();
+    const dir = process.env.PAYMENT_SCREENSHOTS;
+    if (dir) await row.screenshot({style: '.site-shell > header { visibility:hidden }', path:dir + '/' + browserName + '-' + width + '-actions.png'});
+    await row.getByRole('button', {name:'Показать тестовую ссылку'}).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('textbox')).toBeVisible();
+    if (dir) await dialog.screenshot({path:dir + '/' + browserName + '-' + width + '-link.png'});
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', {name:'Создать оплату'}).click();
+    await expect(dialog.getByRole('button', {name:'Создать тестовую ссылку'})).toBeVisible();
+    await dialog.getByRole('button', {name:'Создать тестовую ссылку'}).scrollIntoViewIfNeeded();
+    if (dir) await dialog.screenshot({path:dir + '/' + browserName + '-' + width + '-form.png'});
+    await page.keyboard.press('Escape');
+    await page.addStyleTag({content:'html {font-size: 200%}'});
+    await assertLayout();
+  });
+}
+
+test('выпуск из заявки сохраняет контакты, связывает заказ и требует подтверждения реальной оплаты', async ({page}) => {
+  const commands = await fixture(page, false, false, true);
+  const enquiry = {id:'fixture-enquiry',number:7,phone:'+79001234567',parentName:'Анна',createdAt:'2026-12-01T10:00:00Z',desiredSessionSnapshot:'Занятие по гимнастике'};
+  await page.route('**/api/v1/admin/enquiries?*', route => route.fulfill({json:{items:[enquiry],total:1}}));
+  await page.route('**/api/v1/admin/enquiries/fixture-enquiry', route => route.fulfill({json:enquiry}));
+  await page.goto('admin/requests');
+  await page.getByRole('button', {name:'Открыть заявку №7'}).click();
+  await page.getByRole('button', {name:'Подготовить оплату'}).click();
+  const form=page.getByRole('dialog');
+  await expect(form.getByLabel('Имя получателя')).toHaveValue('Анна');
+  await expect(form.locator('[name="phoneNational"]')).toHaveValue('900 123-45-67');
+  await form.getByLabel('Сумма в рублях').fill('123');
+  await form.getByLabel('Назначение для плательщика').fill('Индивидуальное занятие');
+  const submit=form.getByRole('button',{name:'Создать ссылку на оплату'});
+  page.once('dialog', prompt => prompt.dismiss());
+  await submit.click();
+  expect(commands).not.toContain('issue');
+  page.once('dialog', prompt => prompt.accept());
+  const request=page.waitForRequest(req=>req.method()==='POST' && req.url().endsWith('/payment-requests/issue'));
+  await submit.click();
+  expect((await request).postDataJSON()).toMatchObject({environment:'PRODUCTION',productionConfirmed:true,payment:{enquiryId:enquiry.id,phone:enquiry.phone}});
+  await expect(form.getByLabel('Ссылка для реальной оплаты')).toBeVisible();
+});
+
+test('фоновое чтение возвращает на существующую страницу после последней оплаты', async ({page}) => {
+  const commands = await fixture(page);
+  let paid = false;
+  await page.route('**/api/v1/admin/payment-requests?*', route => {
+    const p=new URL(route.request().url()).searchParams;
+    const archived=p.get('category')==='ARCHIVED';
+    const items=archived ? (paid ? [payment(21,true)] : []) : Array.from({length:paid?20:21},(_,i)=>payment(i+1));
+    const offset=Number(p.get('page')??0)*20;
+    return route.fulfill({json:{items:items.slice(offset,offset+20), total:items.length}});
+  });
+  await page.clock.install();
+  await page.goto('admin/payments');
+  const active=page.getByRole('region',{name:'Активные оплаты'});
+  await active.getByRole('button',{name:'Далее'}).click();
+  await expect(active.getByRole('rowheader',{name:'Занятие 21'})).toBeVisible();
+  paid=true;
+  await page.clock.fastForward(16000);
+  await expect(active.getByRole('rowheader',{name:'Занятие 1',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Открыть архив'}).click();
+  await expect(page.getByRole('region',{name:'Архивные оплаты'}).getByRole('rowheader',{name:'Занятие 21'})).toBeVisible();
+  expect(commands).not.toContain('refresh');
 });

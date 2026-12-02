@@ -30,7 +30,7 @@ import createClient from 'openapi-fetch';
 import type { paths } from './api/schema';
 export async function loader({ request }: LoaderFunctionArgs) {
   const pathname = new URL(request.url).pathname;
-  if (pathname.includes('/booking/confirm') || pathname.endsWith('/payments/test/return'))
+  if (pathname.includes('/booking/confirm') || /\/payments\/(?:test\/)?return(?:\/|$)/.test(pathname))
     return null;
   const client = createClient<paths>({
     baseUrl: process.env.BACKEND_INTERNAL_URL ?? 'http://127.0.0.1:8080/lastochka',
@@ -99,8 +99,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </a>
         {children}
         <ErrorToasts />
-        <ScrollRestoration storageKey={scrollStorageKey} />
-        <Scripts />
+        {!/^\/payments\/(?:test\/)?return(?:\/|$)/.test(pathname) && <>
+          <ScrollRestoration storageKey={scrollStorageKey} />
+          <Scripts />
+        </>}
       </body>
     </html>
   );

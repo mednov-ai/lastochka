@@ -1,3 +1,4 @@
+import { CopyField } from '../ui/copy-field';
 import { EditorCommandStatus } from '../ui/editor-command-status';
 import { EnquiryRow, EnquiryDetails } from '../ui/admin-enquiry';
 import { EnquiryNotifications } from '../ui/enquiry-notifications';
@@ -104,6 +105,8 @@ export default function Admin() {
   const [pushDelivery, setPushDelivery] = useState<components['schemas']['PushSummary'] | null>(
     null,
   );
+  const lastActive = useRef<Payment[]>([]);
+  const [archiveUpdate, setArchiveUpdate] = useState(0);
   const generation = useRef(0);
   const closeSession = useRef<(() => void) | null>(null);
   const deliveryGeneration = useRef(0);
@@ -113,11 +116,11 @@ export default function Admin() {
       setPanel(null);
     }
   }, [auth?.state, allowed, panel, accessLost]);
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     if (!allowed) return;
     const n = ++generation.current;
-    setLoading(true);
-    setError('');
+    if (!quiet) setLoading(true);
+    if (!quiet) setError('');
     try {
       if (section === 'requests') {
         const r = await api.GET('/api/v1/admin/enquiries', { params: { query: { page } } });
@@ -136,6 +139,11 @@ export default function Admin() {
         if (n !== generation.current) return;
         if (r.error) throw r.error;
         if (archived.error) throw archived.error;
+        setError('');
+        if (quiet && archived.data.items.some((item) => item.operationState === 'PAID' && lastActive.current.some((old) => old.id === item.id))) {
+          setArchiveUpdate((value) => value + 1);
+        }
+        lastActive.current = r.data.items;
         setPayments(r.data.items);
         setArchivedPayments(archived.data.items);
         setActivePaymentTotal(r.data.total);
@@ -159,6 +167,18 @@ export default function Admin() {
       generation.current++;
     };
   }, [load]);
+  useEffect(() => {
+    if (section !== 'payments' || !allowed) return;
+    const refresh = () => { if (document.visibilityState === 'visible') void load(true); };
+    const timer = window.setInterval(refresh, 15000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [section, allowed, load]);
   useEffect(() => {
     if (section !== 'requests' || !allowed) return;
     const target = currentEnquiries ? Math.min(page, lastEnquiryPage) : page;
@@ -281,7 +301,7 @@ export default function Admin() {
         <button className="button" onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
           setPanel({ kind: 'payment', value: null });
-        }}>Создать черновик оплаты</button>
+        }}>Создать оплату</button>
       ) : undefined}
     >
       {allowed ? (
@@ -336,6 +356,7 @@ export default function Admin() {
       {allowed && section === 'payments' ? (
         <>
           <PaymentTables
+            archiveUpdate={archiveUpdate}
             active={payments}
             archived={archivedPayments}
             activePage={activePaymentPage}
@@ -357,7 +378,7 @@ export default function Admin() {
           payment={panel.kind === 'payment'}
           key={panel.kind}
           title={panel.kind === 'ages' ? 'Возрастные направления' : panel.kind === 'enquiry'
-            ? `Заявка №${panel.value.number}` : 'Черновик оплаты'}
+            ? `Заявка №${panel.value.number}` : 'Оплата'}
           onClose={() => {
             if (accessLost) {
               setConfirmLostAccess(true);
@@ -428,7 +449,8 @@ export default function Admin() {
             </div>
           ) : (
             <fieldset className="permission-editor" disabled={accessLost}>
-              <PaymentForm value={panel.value} source={panel.source} onSaved={saved} />
+              <PaymentForm key={JSON.stringify([auth?.account?.id, canPaymentEdit, panel.value?.id, panel.source?.id])} value={panel.value} source={panel.source}
+                canIssue={canPaymentEdit && !accessLost} onChanged={load} onSaved={saved} />
             </fieldset>
           )}
         </Panel>
@@ -439,8 +461,10 @@ export default function Admin() {
 function PaymentForm({
   value,
   source,
-  onSaved,
+  onSaved, canIssue, onChanged,
 }: {
+  canIssue: boolean;
+  onChanged: () => Promise<void>;
   value: Payment | null;
   source?: Enquiry;
   onSaved: (text: string) => Promise<void>;
@@ -448,8 +472,46 @@ function PaymentForm({
   const [error, setError] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [gateway, setGateway] = useState<'TEST' | 'PRODUCTION' | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [link, setLink] = useState('');
+  const [issued, setIssued] = useState<Payment | null>(null);
+  const [operation, setOperation] = useState<'draft' | 'issue'>('draft');
+  const command = useRef<string | null>(null);
+  const sending = useRef(false);
+  const currentForm = useRef<AbortSignal | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    currentForm.current = controller.signal;
+    if (canIssue && !value?.operationState) {
+      setChecking(true);
+      void api.GET('/api/v1/admin/payment-requests/issue-options', {
+        params: { query: { paymentId: value?.id } }, signal: controller.signal,
+      }).then(({ data, error }) => {
+        if (controller.signal.aborted) return;
+        const mode = data?.environment;
+        setGateway(mode === 'TEST' || mode === 'PRODUCTION' ? mode : null);
+        if (error) setError(message(error));
+        setChecking(false);
+      }).catch(() => { if (!controller.signal.aborted) setChecking(false); });
+    } else {
+      setLink('');
+      setChecking(false);
+      setGateway(null);
+    }
+    return () => controller.abort();
+  }, [canIssue, value?.id, value?.operationState]);
+
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const signal = currentForm.current;
+    if (sending.current || !signal || signal.aborted) return;
+    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const issue = submitter?.value === 'issue';
+    if (issue && (!gateway || !canIssue)) return;
+    if (issue && gateway === 'PRODUCTION' && !window.confirm('Создать ссылку для реальной оплаты?')) return;
+    sending.current = true;
+    setOperation(issue ? 'issue' : 'draft');
     setBusy(true);
     setError('');
     setFields({});
@@ -470,6 +532,26 @@ function PaymentForm({
         expectedVersion: value?.version,
       };
       const headers = await csrf();
+      if (signal.aborted) return;
+      if (issue && gateway) {
+        command.current ??= crypto.randomUUID();
+        const result = await api.POST('/api/v1/admin/payment-requests/issue', {
+          params: { header: { 'X-Lastochka-Payment-Contract': '2' } }, headers, body: { commandKey: command.current, payment: body, paymentId: value?.id,
+            environment: gateway, productionConfirmed: gateway === 'PRODUCTION' },
+        });
+        if (result.error) throw result.error;
+        if (signal.aborted) return;
+        setIssued(result.data);
+        if (result.data.linkAvailable) {
+          const response = await api.POST('/api/v1/admin/payment-requests/{id}/link', {
+            headers, params: { path: { id: result.data.id } },
+          });
+          if (response.error) throw response.error;
+          if (!signal.aborted) setLink(response.data.url);
+        }
+        if (!signal.aborted) await onChanged();
+        return;
+      }
       const r = value
         ? await api.PUT('/api/v1/admin/payment-requests/{id}', {
             params: { path: { id: value.id } },
@@ -478,17 +560,31 @@ function PaymentForm({
           })
         : await api.POST('/api/v1/admin/payment-requests', { headers, body });
       if (r.error) throw r.error;
+      if (signal.aborted) return;
       await onSaved('Черновик оплаты сохранён.');
     } catch (e) {
+      if (signal.aborted) return;
       setFields(publicFields(e));
       setError(message(e));
     } finally {
-      setBusy(false);
+      sending.current = false;
+      if (!signal.aborted) setBusy(false);
     }
+  }
+  if (issued && canIssue) {
+    const label = issued.gatewayEnvironment === 'TEST' ? 'Тестовая ссылка' : 'Ссылка для реальной оплаты';
+    return <div className="payment-content">
+      {link ? <CopyField label={label} action="Скопировать ссылку" copied="Ссылка скопирована." value={link} />
+        : <p role="status">{busy ? 'Получаем ссылку…' : issued.linkAvailable
+          ? 'Сохранённую ссылку можно открыть в списке оплат.'
+          : 'Ссылка пока недоступна. Проверяем исходный заказ в банке.'}</p>}
+      {error && <p role="alert">{error}</p>}
+      <button className="button light" type="button" onClick={() => void onSaved('Оплата сохранена.')}>Готово</button>
+    </div>;
   }
   return (
     <div className="payment-content">
-      {busy ? <p role="status">Сохраняем черновик оплаты…</p> : null}
+      {busy ? <p role="status">{operation === 'issue' ? 'Создаём ссылку…' : 'Сохраняем черновик оплаты…'}</p> : null}
       <RussianForm onSubmit={save} className="stack">
         <label>
           Сумма в рублях
@@ -505,7 +601,7 @@ function PaymentForm({
           {fields.amountMinor}
         </p>
         <label>
-          Назначение
+          Назначение для плательщика
           <input
             aria-invalid={!!fields.purpose}
             aria-describedby="purpose-error"
@@ -546,14 +642,15 @@ function PaymentForm({
             {error}
           </p>
         ) : null}
-        <button className="button" disabled={busy}>
-          Сохранить черновик
-        </button>
+        <div className="payment-form-actions">
+          {gateway && <button className="button" value="issue" disabled={busy}>
+            {gateway === 'TEST' ? 'Создать тестовую ссылку' : 'Создать ссылку на оплату'}
+          </button>}
+          <button className="button light" value="draft" disabled={busy}>Сохранить черновик</button>
+        </div>
+        {checking && <p role="status">Проверяем доступность оплаты…</p>}
+        {!checking && !gateway && !value?.operationState && <p>Выпуск ссылок для этой оплаты недоступен.</p>}
       </RussianForm>
-      <p>Сохраните черновик. Ссылку можно создать в списке активных оплат.</p>
-      <button type="button" className="button light" disabled>
-        Создать платёжную ссылку
-      </button>
     </div>
   );
 }

@@ -3,6 +3,10 @@ package ru.lastochka.common
 /** Именованные значения контрактов и правил. Тексты — в ресурсах, SQL — в repo. */
 object Metadata {
     object AlfaPayment {
+        const val FORM_ISSUE = "/api/v1/admin/payment-requests/issue"
+        const val ISSUE_OPTIONS = "/api/v1/admin/payment-requests/issue-options"
+        const val PUBLIC_RESULT = "/api/v1/public/payments/result/{token}"
+        const val PRODUCTION_CALLBACK = "/api/v1/public/alfa-production/callback"
         const val CALLBACK = "/api/v1/public/alfa-test/callback"
         const val REFRESH = "/api/v1/admin/payment-requests/{id}/refresh"
         const val CANCEL = "/api/v1/admin/payment-requests/{id}/cancel"
@@ -31,6 +35,8 @@ object Metadata {
         const val ROOT_RETURN_PATH = "/payments/test/return"
         const val MAX_PORT = 65535
         const val DECLINE_SETTING = "\${lastochka.alfa.decline-confirmed:false}"
+        const val PROD_CALLBACK_SETTING = "\${lastochka.alfa.production-callback-hmac-confirmed:false}"
+        const val PROD_CALLBACK_SECRET = "\${lastochka.alfa.production-callback-secret-file:}"
         const val CALLBACK_SETTING = "\${lastochka.alfa.callback-hmac-confirmed:false}"
         const val CALLBACK_SECRET_SETTING = "\${lastochka.alfa.callback-secret-file:}"
         const val PARAM_NAME_PATTERN = "[A-Za-z][A-Za-z0-9_]{0,63}"
@@ -57,6 +63,9 @@ object Metadata {
     object AlfaConnection {
         const val TEST_ENVIRONMENT = "TEST"
         const val PRODUCTION_ENVIRONMENT = "PRODUCTION"
+        const val VERIFIED_VERSION = "\${lastochka.alfa.production-verified-version:}"
+        const val REGULAR_ISSUE = "\${lastochka.alfa.production-regular-issue:false}"
+        const val PILOT_PAYMENT_ID = "\${lastochka.alfa.production-pilot-payment-id:}"
         const val PRODUCTION_CONFIGURATION_ID = 2
         const val GATEWAY_SELECTION = "/api/v1/admin/alfa-gateway-selection"
         const val GATEWAY_SELECTION_CHANGED = "ALFA_GATEWAY_SELECTION_CHANGED"

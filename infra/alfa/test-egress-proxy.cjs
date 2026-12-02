@@ -1,9 +1,13 @@
 'use strict';
 
-// A test-only CONNECT tunnel: the application retains end-to-end TLS verification.
+// TLS is verified end to end by the application. The live host requires an operator opt-in.
 const http = require('node:http');
 const net = require('node:net');
-const BANK_AUTHORITY = 'alfa.rbsuat.com:443';
+const bankHosts = new Map([['alfa.rbsuat.com:443', 'alfa.rbsuat.com']]);
+if (process.env.LASTOCHKA_ALFA_DEPLOYMENT_ZONE === 'production' &&
+    process.env.ALFA_PRODUCTION_EGRESS_ENABLED === 'true') {
+  bankHosts.set('payment.alfabank.ru:443', 'payment.alfabank.ru');
+}
 const server = http.createServer((_request, response) => {
   response.writeHead(403, { Connection: 'close' });
   response.end();
@@ -13,12 +17,13 @@ server.maxConnections = 32;
 server.requestTimeout = 10000;
 server.headersTimeout = 10000;
 server.on('connect', (request, client, head) => {
-  if (request.url !== BANK_AUTHORITY || request.headers.host !== BANK_AUTHORITY) {
+  const host = bankHosts.get(request.url);
+  if (!host || request.headers.host !== request.url) {
     client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return;
   }
   client.setTimeout(35000, () => client.destroy());
-  const bank = net.connect({ host: 'alfa.rbsuat.com', port: 443 });
+  const bank = net.connect({ host, port: 443 });
   bank.setTimeout(35000, () => bank.destroy());
   bank.once('connect', () => {
     client.write('HTTP/1.1 200 Connection Established\r\n\r\n');

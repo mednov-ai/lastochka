@@ -72,7 +72,7 @@ __ROOT_PROTECTION__
     if args.public:
         protection = """        auth_request /_lastochka_gate_auth;
         error_page 401 = @access_required;"""
-        if result.count(protection) != 1:
+        if result.count(protection) != 2:
             raise SystemExit("Gate template no longer matches the controlled public transition")
         if args.root_app:
             if result.count(root_protection) != 1:

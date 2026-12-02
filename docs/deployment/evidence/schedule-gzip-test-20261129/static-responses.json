@@ -1,0 +1,44 @@
+[
+  {
+    "path": "/assets/entry.client-CqUEHlE4.js",
+    "raw": 210975,
+    "gzip": 65583,
+    "hash": "fe9d732ba235d5360b823aa8fa1ab951ce03d9295f1e5c6922cdb64a39e3e88e",
+    "cache": "public, max-age=31536000, immutable"
+  },
+  {
+    "path": "/assets/jsx-runtime-BLDf3gcF.js",
+    "raw": 90230,
+    "gzip": 29400,
+    "hash": "fd79533bd8c8d593c621d8c08f72a60d1b1678579c631a38a1bae260b56e9146",
+    "cache": "public, max-age=31536000, immutable"
+  },
+  {
+    "path": "/assets/root-BANnxQAU.css",
+    "raw": 80510,
+    "gzip": 16264,
+    "hash": "4c57f4bd9259693932cbc7119d4fde48e6ed7728eabd24ceab9e52b66236f5ec",
+    "cache": "public, max-age=31536000, immutable"
+  },
+  {
+    "path": "/assets/errorBoundaries-DV_HVa-z.js",
+    "raw": 33660,
+    "gzip": 11734,
+    "hash": "adc662efc8f95ee0de2661360a39b39ee841555206743ece3c8a81212d90b38d",
+    "cache": "public, max-age=31536000, immutable"
+  },
+  {
+    "path": "/assets/home-XImCmB-W.js",
+    "raw": 22699,
+    "gzip": 7193,
+    "hash": "8edcaa4d8b1ab84e684c3d7f33b3f309ca89758ff0e9af0bd9cbfffc76308506",
+    "cache": "public, max-age=31536000, immutable"
+  },
+  {
+    "path": "/assets/home-ChhRhKYv.js",
+    "raw": 22695,
+    "gzip": 7181,
+    "hash": "568943d1fc5bd3b80467d8699bf835fe7158b1d76d90b40e9013185f7dedda25",
+    "cache": "public, max-age=31536000, immutable"
+  }
+]

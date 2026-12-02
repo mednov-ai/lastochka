@@ -4012,6 +4012,13 @@ textarea::placeholder {
     width: 100%;
   }
 }
+.payment-more { min-width: 0; max-width: 100%; }
+.payment-more summary { cursor: pointer; padding: 10px 12px; min-height: 44px; }
+.payment-more-actions, .payment-form-actions { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; }
+.payment-more-actions .button, .payment-form-actions .button { margin: 0; max-width: 100%; white-space: normal; }
+.payment-result { max-width: 48rem; margin-inline: auto; overflow-wrap: anywhere; }
+.payment-result > :is(a, strong) { display: block; margin-block: 1rem; }
+.payment-result h1 { text-wrap: balance; }
 .payment-table-section {
   margin-top: 18px;
 }
