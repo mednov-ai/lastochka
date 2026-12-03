@@ -4238,12 +4238,15 @@ textarea::placeholder {
   pointer-events: none;
   position: absolute;
   inset: 5% -2% -4% 6%;
-  border: 1px solid #b39860;
+  /* Behind the photo: only a quiet edge shows, never a line across faces. */
+  border: 1px solid #b3986080;
   border-radius: 88px 14px 68px 14px;
   transform: rotate(2deg);
+  z-index: 0;
 }
 .landing-hero-photo img {
   position: relative;
+  z-index: 1;
   width: 100%;
   height: auto;
   object-fit: contain;
