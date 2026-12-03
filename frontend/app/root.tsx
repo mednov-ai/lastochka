@@ -4,6 +4,7 @@ import { SectionLink } from './ui/section-link';
 import { useRef } from 'react';
 import { useHeaderOffset } from './ui/header-offset';
 import { headerLinks, MobileNavigation } from './ui/mobile-navigation';
+import { HeaderAddress } from './ui/studio-address';
 import { uiText } from './ui/ui-texts';
 import {
   Links,
@@ -132,6 +133,7 @@ function Header({ phone }: { phone: string }) {
         ))}
       </nav>
       <div className="header-actions">
+        <HeaderAddress className="header-address" />
         <a className="phone" href={'tel:' + phone.replace(/[^+\d]/g, '')}>
           {phone}
         </a>

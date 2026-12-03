@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import { useLocation } from 'react-router';
 import { SectionLink } from './section-link';
 import { uiText } from './ui-texts';
+import { HeaderAddress, studioAddress } from './studio-address';
 
 export const headerLinks = [
   { to: '/#approach', text: uiText.navigationAbout },
@@ -142,6 +143,7 @@ export function MobileNavigation({ header }: { header: RefObject<HTMLElement | n
             {link.text}
           </SectionLink>
         ))}
+        <HeaderAddress className="mobile-navigation-address" onSelect={close} />
       </nav>
       <noscript className="mobile-menu-fallback-host">
         <style>{`.mobile-menu-toggle { display: none !important; } @media (max-width: 1000px) { .mobile-menu-fallback-host { display: contents; } }`}</style>
@@ -166,6 +168,12 @@ export function MobileNavigation({ header }: { header: RefObject<HTMLElement | n
                 {link.text}
               </a>
             ))}
+            <a className="mobile-navigation-address" href={`${import.meta.env.BASE_URL}#contacts`}>
+              <span className="studio-address-lines">
+                <span className="studio-address-street">{studioAddress.street}</span>
+                <span className="studio-address-place">{studioAddress.place}</span>
+              </span>
+            </a>
           </nav>
         </details>
       </noscript>

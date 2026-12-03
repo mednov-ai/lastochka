@@ -4845,3 +4845,170 @@ textarea::placeholder {
 .landing-visit { display: block; }
 .landing-price-list section > h3 { margin-bottom: .75rem; }
 .landing-price-list h4 { font-size: inherit; font-weight: 500; }
+
+/* Studio address: pinned header, mobile menu and contacts. */
+.studio-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.studio-address-lines {
+  display: grid;
+  text-align: left;
+  line-height: 1.25;
+}
+.studio-address-street {
+  color: var(--ink);
+  font-weight: 600;
+}
+.studio-address-place {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.header .header-address {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 14px 4px 8px;
+  border-right: 1px solid var(--line);
+  border-radius: 8px 0 0 8px;
+  font-size: 0.9375rem;
+  white-space: nowrap;
+  transition: background-color 200ms ease-out;
+}
+.header .header-address .studio-pin {
+  flex: none;
+  color: var(--accent);
+}
+.header .header-address:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  background-color: var(--accent-soft);
+}
+@media (hover: hover) and (pointer: fine) {
+  .header .header-address:hover {
+    background-color: var(--accent-soft);
+  }
+  .header .header-address:hover .studio-address-street {
+    color: var(--accent-hover);
+  }
+}
+.header .mobile-navigation .mobile-navigation-address {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 8px 8px;
+  background: var(--accent-soft);
+}
+.mobile-navigation-address .studio-pin {
+  flex: none;
+  color: var(--accent);
+}
+.header nav .mobile-navigation-address::after {
+  display: none;
+}
+.header-compact .header .header-address .studio-address-place {
+  display: none;
+}
+@media (max-width: 1000px) {
+  .header .header-address {
+    display: none;
+  }
+}
+/* Narrower desktops keep one header row: first the second line goes, then the text. */
+@media (min-width: 1001px) and (max-width: 1439px) {
+  .header .header-address .studio-address-place {
+    display: none;
+  }
+}
+@media (min-width: 1001px) and (max-width: 1279px) {
+  .header .header-address {
+    padding-right: 8px;
+  }
+}
+@media (min-width: 1001px) and (max-width: 1179px), (min-width: 1280px) and (max-width: 1365px) {
+  .header .header-address {
+    justify-content: center;
+    min-width: 44px;
+    padding-inline: 10px;
+  }
+  .header .header-address .studio-address-street {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.landing-contact-place {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  width: 100%;
+  max-width: 26rem;
+  margin-block: 6px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.landing-contact-pin {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+}
+.landing-contact-place address {
+  display: grid;
+  gap: 2px;
+  font-style: normal;
+}
+.landing-contacts .landing-contact-place .landing-contact-label {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.landing-contact-street {
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.landing-contact-hint {
+  color: var(--muted);
+  font-size: 1rem;
+}
+.landing-contact-place .landing-contact-map {
+  display: inline-block;
+  margin-top: 4px;
+  padding-block: 11px;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+.landing-contact-map-tail {
+  white-space: nowrap;
+}
+@media (max-width: 374px) {
+  .landing-contact-place {
+    padding: 16px;
+    gap: 12px;
+  }
+  .landing-contact-pin {
+    width: 40px;
+    height: 40px;
+  }
+}
