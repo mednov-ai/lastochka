@@ -19,7 +19,12 @@ type Block = components['schemas']['LandingBlock'];
 const formatPhotos = [
   { file: 'mini-group-v2.webp', width: 1344, height: 704, alt: 'Групповое занятие с тренером' },
   { file: 'individual.webp', width: 1600, height: 900, alt: 'Упражнения на занятии' },
-  { file: 'hero.webp', width: 1600, height: 900, alt: 'Дети занимаются гимнастикой с тренером' },
+  {
+    file: 'first-lesson-balance.webp',
+    width: 1152,
+    height: 603,
+    alt: 'Дети с тренером идут по зелёным балансировочным подушкам',
+  },
 ] as const;
 
 // The streamed initial schedule is time-sensitive and must not be replayed by shared caches.
