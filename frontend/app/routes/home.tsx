@@ -8,6 +8,7 @@ import type { WeeklySchedule } from '../ui/weekly-interval';
 import type { loader as rootLoader } from '../root';
 import type { components } from '../api/schema';
 import { SectionLink } from '../ui/section-link';
+import { ContactAddress } from '../ui/studio-address';
 import { BookingLink } from '../ui/booking-link';
 import { useLandingMotion } from '../ui/landing-motion';
 import { AgeFigures } from '../ui/age-figures';
@@ -299,6 +300,7 @@ function Scene({ block: b, phone, email }: { block: Block; phone: string; email?
           <a className="landing-inline-link" href="https://vk.ru/lastochkagym">
             Сообщество ВКонтакте
           </a>
+          <ContactAddress />
           <a className="landing-contact-phone" href={'tel:' + phone.replace(/[^+\d]/g, '')}>
             {phone}
           </a>
