@@ -334,7 +334,7 @@ class AlfaTestPaymentsIntegrationTest {
         Files.writeString(keyFile, Base64.getEncoder().encodeToString(key))
         val config = mock(AlfaConfigurationService::class.java)
         `when`(config.activeVersion()).thenReturn(version)
-        val callback = AlfaCallbackService(attempts, config, Clock.systemUTC(), true, keyFile.toString())
+        val callback = AlfaCallbackService(attempts, config, Clock.systemUTC(), true, keyFile.toString(), mock(AlfaProductionPolicy::class.java))
         val params = mapOf("orderNumber" to archived.id.toString(), "mdOrder" to archived.id.toString(),
             "operation" to "deposited", "status" to "1")
         val checksum = HexFormat.of().formatHex(AlfaCallbackService.checksum(params, key))
@@ -387,14 +387,36 @@ class AlfaTestPaymentsIntegrationTest {
         fun keyFile(name: String, key: ByteArray) = Files.writeString(directory.resolve(name), Base64.getEncoder().encodeToString(key)).toString()
         val testConfig = mock(AlfaConfigurationService::class.java)
         `when`(testConfig.activeVersion()).thenReturn(version)
-        val callback = AlfaCallbackService(attempts, testConfig, Clock.systemUTC(), true, keyFile("test", testKey),
-            config, true, keyFile("production", prodKey))
+        val testFile = keyFile("test", testKey)
+        val prodFile = keyFile("production", prodKey)
+        `when`(policy.callbackAllowed()).thenReturn(true)
+        `when`(policy.productionAllowed()).thenReturn(false)
+        `when`(config.availableForReconciliation()).thenReturn(false)
+        fun receiver() = AlfaCallbackService(attempts, testConfig, Clock.systemUTC(), true, testFile, policy, prodFile)
         fun accept(key: ByteArray, number: String, prod: Boolean) =
-            TransactionTemplate(transactions).execute { callback.accept(sign(key, number), prod) }
+            TransactionTemplate(transactions).execute { receiver().accept(sign(key, number), prod) }
         assertEquals(false, accept(testKey, order, true))
         assertEquals(false, accept(testKey, order, false))
         assertEquals(false, accept(prodKey, other.id.toString(), true))
-        repeat(2) { assertEquals(true, accept(prodKey, order, true)) }
+        fun eventCount() = jdbc.sql("SELECT count(*) FROM alfa_test_callback_events WHERE payment_id=:id")
+            .param("id", pilot.id).query(Int::class.java).single()
+        TransactionTemplate(transactions).executeWithoutResult {
+            assertTrue(receiver().accept(sign(prodKey, order), true))
+            it.setRollbackOnly()
+        }
+        assertEquals(0, eventCount())
+        val deliveries = List(2) { CompletableFuture.supplyAsync { accept(prodKey, order, true) } }
+        deliveries.forEach { assertEquals(true, it.join()) }
+        assertTrue(attempts.findById(pilot.id).get().callbackPending)
+        assertFalse(storage.find(pilot.id)!!.archived)
+        gateway().poll()
+        assertThrows(org.springframework.web.server.ResponseStatusException::class.java) { gateway().refresh(actor, pilot.id, pilot.version) }
+        assertThrows(org.springframework.web.server.ResponseStatusException::class.java) { gateway().issue(actor, other.id, other.version) }
+        assertTrue(attempts.findById(pilot.id).get().callbackPending)
+        assertEquals(1, registrations.get())
+        verify(bank, never()).status(any() ?: creds, anyString(), anyString())
+        `when`(policy.productionAllowed()).thenReturn(true)
+        `when`(config.availableForReconciliation()).thenReturn(true)
         assertEquals(1, jdbc.sql("SELECT count(*) FROM alfa_test_callback_events WHERE payment_id=:id")
             .param("id", pilot.id).query(Int::class.java).single())
         fun due() {

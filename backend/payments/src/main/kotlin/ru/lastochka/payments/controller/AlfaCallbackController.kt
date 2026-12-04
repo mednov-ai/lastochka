@@ -24,14 +24,14 @@ class AlfaCallbackController(private val callback: AlfaCallbackService) {
 
     @Scheduled(fixedDelay = Metadata.AlfaPayment.POLL_MILLIS)
     fun reportActivity() {
-        fun report(environment: String, counts: Counts) {
+        fun report(environment: String, counts: Counts, verifiedUnknown: Long = 0) {
             val accepted = counts.accepted.sumThenReset()
             val rejected = counts.rejected.sumThenReset()
-            if (accepted != 0L || rejected != 0L)
-                log.info("Alfa callback environment={} accepted={} rejected={}", environment, accepted, rejected)
+            if (accepted != 0L || rejected != 0L || verifiedUnknown != 0L)
+                log.info("Alfa callback environment={} accepted={} rejected={} verifiedUnknown={}", environment, accepted, rejected, verifiedUnknown)
         }
         report(Metadata.AlfaConnection.TEST_ENVIRONMENT, testCounts)
-        report(Metadata.AlfaConnection.PRODUCTION_ENVIRONMENT, productionCounts)
+        report(Metadata.AlfaConnection.PRODUCTION_ENVIRONMENT, productionCounts, callback.drainVerifiedUnknownProduction())
     }
 
     @GetMapping(Metadata.AlfaPayment.CALLBACK)

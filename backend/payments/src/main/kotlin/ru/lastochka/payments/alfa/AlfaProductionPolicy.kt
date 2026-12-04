@@ -11,9 +11,10 @@ class AlfaProductionPolicy(
     configurations: AlfaConfigurationRepository,
     @Value(Metadata.AlfaConnection.PRODUCTION_ALLOWED) private val allowed: Boolean,
     @Value(Metadata.AlfaConnection.DEPLOYMENT_ZONE) private val zone: String,
+    @Value(Metadata.AlfaPayment.PROD_CALLBACK_SETTING) private val callbackConfirmed: Boolean = false,
 ) {
     init {
-        if (allowed) {
+        if (allowed || callbackConfirmed) {
             check(zone == "production") { "Alfa production requires production deployment identity" }
             val databaseZone = try {
                 configurations.deploymentEnvironments().single()
@@ -23,6 +24,8 @@ class AlfaProductionPolicy(
             check(databaseZone == "production") { "Alfa production forbidden for this database" }
         }
     }
+
+    fun callbackAllowed(): Boolean = callbackConfirmed && zone == "production"
 
     fun productionAllowed(): Boolean = allowed && zone == "production"
 }

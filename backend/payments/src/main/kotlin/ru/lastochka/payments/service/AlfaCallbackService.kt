@@ -7,6 +7,7 @@ import java.security.MessageDigest
 import java.time.Clock
 import java.util.Base64
 import java.util.HexFormat
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import org.springframework.beans.factory.annotation.Value
@@ -14,7 +15,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import ru.lastochka.common.Metadata
 import ru.lastochka.payments.alfa.AlfaConfigurationService
-import ru.lastochka.payments.alfa.AlfaProductionConfigurationService
+import ru.lastochka.payments.alfa.AlfaProductionPolicy
 import ru.lastochka.payments.repo.AlfaTestAttemptQueries
 
 /** Bank GET callback: the query string and signature must never be logged. */
@@ -25,12 +26,15 @@ class AlfaCallbackService(
     private val clock: Clock,
     @Value(Metadata.AlfaPayment.CALLBACK_SETTING) private val confirmed: Boolean,
     @Value(Metadata.AlfaPayment.CALLBACK_SECRET_SETTING) private val secretFile: String,
-    private val production: AlfaProductionConfigurationService? = null,
-    @Value(Metadata.AlfaPayment.PROD_CALLBACK_SETTING) private val prodConfirmed: Boolean = false,
+    private val policy: AlfaProductionPolicy,
     @Value(Metadata.AlfaPayment.PROD_CALLBACK_SECRET) private val prodSecret: String = "",
 ) {
     private var windowMinute = Long.MIN_VALUE
     private val windowRequests = mutableMapOf<Boolean, Int>()
+
+    private val verifiedUnknownProduction = AtomicLong()
+
+    fun drainVerifiedUnknownProduction(): Long = verifiedUnknownProduction.getAndSet(0)
 
     @Synchronized
     private fun withinLimit(prod: Boolean): Boolean {
@@ -43,7 +47,7 @@ class AlfaCallbackService(
 
     @Transactional
     fun accept(params: Map<String, List<String>>, prod: Boolean = false): Boolean {
-        val enabled = if (prod) prodConfirmed else confirmed
+        val enabled = if (prod) policy.callbackAllowed() else confirmed
         val signingFile = if (prod) prodSecret else secretFile
         if (!enabled || signingFile.isBlank() || !withinLimit(prod)) return false
         if (params.size !in Metadata.AlfaPayment.CALLBACK_MIN_PARAMS..Metadata.AlfaPayment.CALLBACK_MAX_PARAMS || params.values.any { it.size != 1 } ||
@@ -52,12 +56,13 @@ class AlfaCallbackService(
             params.values.flatten().any { value -> value.length > Metadata.AlfaPayment.CALLBACK_MAX_VALUE || value.any { it == ';' || it.isISOControl() } }) return false
         val checksum = params["checksum"]?.singleOrNull() ?: return false
         if (!checksum.matches(Regex(Metadata.AlfaPayment.CHECKSUM_PATTERN))) return false
-        val ready = runCatching {
-            if (prod) production?.availableForReconciliation() == true else config.activeVersion() != null
-        }.getOrDefault(false)
-        if (!ready) return false
+        if (!prod && runCatching { config.activeVersion() }.getOrNull() == null) return false
         val key = signingKey(signingFile) ?: return false
-        val otherFile = if (prod) secretFile else prodSecret
+        val otherFile = when {
+            prod -> secretFile
+            policy.callbackAllowed() || policy.productionAllowed() -> prodSecret
+            else -> ""
+        }
         if (otherFile.isNotBlank()) {
             val other = signingKey(otherFile)
             if (other != null) {
@@ -83,12 +88,18 @@ class AlfaCallbackService(
         val orderNumber = params["orderNumber"]?.singleOrNull() ?: return false
         val orderId = params["mdOrder"]?.singleOrNull() ?: return false
         if (params["operation"]?.singleOrNull().isNullOrBlank() || params["status"]?.singleOrNull() !in setOf("0", "1")) return false
-        val row = attempts.findByOrderNumber(orderNumber) ?: return false
+        val row = attempts.findByOrderNumber(orderNumber)
+        if (row == null) {
+            if (prod) verifiedUnknownProduction.incrementAndGet()
+            return false
+        }
         val environment = if (prod) Metadata.AlfaConnection.PRODUCTION_ENVIRONMENT else Metadata.AlfaConnection.TEST_ENVIRONMENT
         if (row.environment != environment) return false
         if (row.orderId != null && row.orderId != orderId) return false
         val digest = HexFormat.of().formatHex(MessageDigest.getInstance(Metadata.Protocol.SHA256).digest(supplied))
-        if (attempts.acceptCallback(digest, row.paymentId) == 1) attempts.scheduleCallback(row.paymentId, clock.instant())
+        if (attempts.acceptCallback(digest, row.paymentId) == 1) {
+            check(attempts.scheduleCallback(row.paymentId, clock.instant()) == 1)
+        }
         return true
     }
 

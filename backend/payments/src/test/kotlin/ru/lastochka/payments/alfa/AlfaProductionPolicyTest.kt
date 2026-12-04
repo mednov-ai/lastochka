@@ -25,6 +25,24 @@ class AlfaProductionPolicyTest {
         assertThrows(IllegalStateException::class.java) { AlfaProductionPolicy(database("production"), true, "unknown") }
     }
 
+    @Test fun `inbound permission verifies zone and database independently of the bank API`() {
+        val inbound = AlfaProductionPolicy(database("production"), false, "production", true)
+        assertTrue(inbound.callbackAllowed())
+        assertFalse(inbound.productionAllowed())
+        assertFalse(AlfaProductionPolicy(database("production"), true, "production").callbackAllowed())
+        for (zone in listOf("test", "unknown")) {
+            val source = mock(AlfaConfigurationRepository::class.java)
+            assertThrows(IllegalStateException::class.java) { AlfaProductionPolicy(source, false, zone, true) }
+            verifyNoInteractions(source)
+        }
+        for (zones in listOf(emptyArray<String>(), arrayOf("test"), arrayOf("production", "production"))) {
+            assertThrows(IllegalStateException::class.java) { AlfaProductionPolicy(database(*zones), false, "production", true) }
+        }
+        val missing = mock(AlfaConfigurationRepository::class.java)
+        `when`(missing.deploymentEnvironments()).thenThrow(IllegalStateException("offline"))
+        assertThrows(IllegalStateException::class.java) { AlfaProductionPolicy(missing, false, "production", true) }
+    }
+
     @Test fun `higher priority environment override cannot enable production on test`() {
         val source = database("test")
         ApplicationContextRunner()

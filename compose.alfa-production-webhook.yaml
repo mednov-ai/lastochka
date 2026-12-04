@@ -1,0 +1,15 @@
+services:
+  backend:
+    environment:
+      LASTOCHKA_ALFA_DEPLOYMENT_ZONE: production
+      LASTOCHKA_ALFA_PRODUCTION_CALLBACK_HMAC_CONFIRMED: ${ALFA_PRODUCTION_CALLBACK_CONFIRMED:-false}
+      LASTOCHKA_ALFA_PRODUCTION_CALLBACK_SECRET_FILE: /run/alfa-production-keys/callback-hmac.key
+      LASTOCHKA_ALFA_PRODUCTION_ALLOWED: "false"
+      LASTOCHKA_ALFA_PRODUCTION_REGULAR_ISSUE: "false"
+      LASTOCHKA_ALFA_PRODUCTION_PILOT_PAYMENT_ID: ""
+    volumes:
+      - type: bind
+        source: ${ALFA_PRODUCTION_CALLBACK_KEY_FILE:?Set the protected production callback key file}
+        target: /run/alfa-production-keys/callback-hmac.key
+        read_only: true
+        bind: {create_host_path: false}
